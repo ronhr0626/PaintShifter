@@ -26,6 +26,7 @@ public class DrawingSurface : Control, ICustomHitTest
 
     public Color PenColor { get; set; } = Colors.Black;
     public int BrushSize { get; set; } = 1;
+    public ToolType Tool { get; set; } = ToolType.Pencil;
 
     public PixelDocument? Document
     {
@@ -113,7 +114,8 @@ public class DrawingSurface : Control, ICustomHitTest
         var props = e.GetCurrentPoint(this).Properties;
         if (!props.IsLeftButtonPressed && !props.IsRightButtonPressed) return;
 
-        _erasing = props.IsRightButtonPressed;
+        // Right mouse always erases, left mouse uses the selected tool
+        _erasing = props.IsRightButtonPressed || Tool == ToolType.Eraser;
         _drawing = true;
 
         var (x, y) = ToPixel(e.GetPosition(this));

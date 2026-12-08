@@ -3,16 +3,42 @@
         xmlns:draw="using:PaintShifter.Drawing"
         x:Class="PaintShifter.MainWindow"
         Title="PaintShifter"
-        Width="1000" Height="700">
+        Width="1100" Height="750">
 
-    <Grid Background="#2B2B2B">
+    <DockPanel Background="#2B2B2B">
+
+        <!-- Left tool panel -->
+        <Border DockPanel.Dock="Left" Width="190" Background="#1E1E1E" Padding="10">
+            <StackPanel Spacing="10">
+                <TextBlock Text="Tools" FontWeight="Bold" Foreground="White" />
+                <RadioButton x:Name="PencilButton" Content="Pencil (B)" GroupName="Tool"
+                             IsChecked="True" Foreground="White" />
+                <RadioButton x:Name="EraserButton" Content="Eraser (E)" GroupName="Tool"
+                             Foreground="White" />
+
+                <TextBlock x:Name="SizeLabel" Text="Brush size: 1" Foreground="White" />
+                <NumericUpDown x:Name="SizeBox" Minimum="1" Maximum="32" Value="1"
+                               Increment="1" FormatString="0" />
+
+                <TextBlock x:Name="ZoomLabel" Text="Zoom: 8x" Foreground="White" />
+                <Slider x:Name="ZoomSlider" Minimum="1" Maximum="32" Value="8"
+                        TickFrequency="1" IsSnapToTickEnabled="True" />
+
+                <TextBlock Text="Color" Foreground="White" />
+                <Border x:Name="ColorSwatch" Height="32" CornerRadius="4"
+                        BorderBrush="White" BorderThickness="1" Background="Black" />
+                <WrapPanel x:Name="Palette" />
+                <TextBox x:Name="HexBox" Watermark="#RRGGBB" Text="#000000" />
+            </StackPanel>
+        </Border>
+
+        <!-- Canvas area -->
         <ScrollViewer HorizontalScrollBarVisibility="Auto"
                       VerticalScrollBarVisibility="Auto">
-            <!-- Checkerboard behind, drawing on top, both same size -->
-            <Grid HorizontalAlignment="Center" VerticalAlignment="Center">
+            <Grid HorizontalAlignment="Center" VerticalAlignment="Center" Margin="20">
                 <draw:CheckerCanvas />
                 <draw:DrawingSurface x:Name="Surface" />
             </Grid>
         </ScrollViewer>
-    </Grid>
+    </DockPanel>
 </Window>
