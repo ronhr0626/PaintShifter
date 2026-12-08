@@ -7,6 +7,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Rendering;
+using PaintShifter.History;
 using PaintShifter.Tools;
 
 namespace PaintShifter.Drawing;
@@ -28,6 +29,11 @@ public class DrawingSurface : Control, ICustomHitTest
     public int BrushSize { get; set; } = 1;
     public ToolType Tool { get; set; } = ToolType.Pencil;
 
+    public UndoStack History { get; } = new();
+
+    // Raised when the picker tool reads a colour from the image
+    public event Action<Color>? ColorPicked;
+
     public PixelDocument? Document
     {
         get => _doc;
@@ -35,6 +41,7 @@ public class DrawingSurface : Control, ICustomHitTest
         {
             _doc = value;
             _bitmap = null; // new size -> new bitmap
+            History.Clear();
             UpdateSize();
             Refresh();
         }
@@ -98,6 +105,18 @@ public class DrawingSurface : Control, ICustomHitTest
             new Rect(0, 0, Bounds.Width, Bounds.Height));
     }
 
+    // ---------- Undo / redo ----------
+
+    public void Undo()
+    {
+        if (_doc != null && History.Undo(_doc)) Refresh();
+    }
+
+    public void Redo()
+    {
+        if (_doc != null && History.Redo(_doc)) Refresh();
+    }
+
     // ---------- Mouse input ----------
 
     private Color CurrentColor => _erasing ? TransparentPixel : PenColor;
@@ -112,20 +131,45 @@ public class DrawingSurface : Control, ICustomHitTest
         if (_doc == null) return;
 
         var props = e.GetCurrentPoint(this).Properties;
-        if (!props.IsLeftButtonPressed && !props.IsRightButtonPressed) return;
-
-        // Right mouse always erases, left mouse uses the selected tool
-        _erasing = props.IsRightButtonPressed || Tool == ToolType.Eraser;
-        _drawing = true;
+        bool left = props.IsLeftButtonPressed;
+        bool right = props.IsRightButtonPressed;
+        if (!left && !right) return;
 
         var (x, y) = ToPixel(e.GetPosition(this));
+        e.Handled = true;
+
+        // Picker: read the colour, change nothing
+        if (left && Tool == ToolType.Picker)
+        {
+            if (_doc.InBounds(x, y))
+            {
+                var picked = _doc.GetPixel(x, y);
+                if (picked.A > 0) ColorPicked?.Invoke(picked); // ignore transparent pixels
+            }
+            return;
+        }
+
+        // Everything below changes the image -> save a snapshot first
+        History.Push(_doc);
+
+        // Bucket fill
+        if (left && Tool == ToolType.Fill)
+        {
+            DrawingTools.FloodFill(_doc, x, y, PenColor);
+            Refresh();
+            return;
+        }
+
+        // Pencil / eraser. Right mouse always erases
+        _erasing = right || Tool == ToolType.Eraser;
+        _drawing = true;
+
         DrawingTools.Stamp(_doc, x, y, BrushSize, CurrentColor);
         _lastX = x;
         _lastY = y;
 
         Refresh();
         e.Pointer.Capture(this); // keep getting moves even outside the control
-        e.Handled = true;
     }
 
     protected override void OnPointerMoved(PointerEventArgs e)
