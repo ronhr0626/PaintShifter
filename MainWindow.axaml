@@ -1,9 +1,14 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="450"
+        xmlns:draw="using:PaintShifter.Drawing"
         x:Class="PaintShifter.MainWindow"
-        Title="PaintShifter">
-    Welcome to Avalonia!
+        Title="PaintShifter"
+        Width="1000" Height="700">
+
+    <!-- Dark background around the canvas, checkerboard = transparent area -->
+    <Grid Background="#2B2B2B">
+        <draw:CheckerCanvas Width="512" Height="512"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center" />
+    </Grid>
 </Window>
