@@ -34,6 +34,9 @@ public class DrawingSurface : Control, ICustomHitTest
     // Raised when the picker tool reads a colour from the image
     public event Action<Color>? ColorPicked;
 
+    // Raised whenever the pixels change (drawing, fill, undo, redo) - used for the * in the title
+    public event Action? DocumentChanged;
+
     public PixelDocument? Document
     {
         get => _doc;
@@ -109,12 +112,20 @@ public class DrawingSurface : Control, ICustomHitTest
 
     public void Undo()
     {
-        if (_doc != null && History.Undo(_doc)) Refresh();
+        if (_doc != null && History.Undo(_doc))
+        {
+            Refresh();
+            DocumentChanged?.Invoke();
+        }
     }
 
     public void Redo()
     {
-        if (_doc != null && History.Redo(_doc)) Refresh();
+        if (_doc != null && History.Redo(_doc))
+        {
+            Refresh();
+            DocumentChanged?.Invoke();
+        }
     }
 
     // ---------- Mouse input ----------
@@ -151,6 +162,7 @@ public class DrawingSurface : Control, ICustomHitTest
 
         // Everything below changes the image -> save a snapshot first
         History.Push(_doc);
+        DocumentChanged?.Invoke();
 
         // Bucket fill
         if (left && Tool == ToolType.Fill)

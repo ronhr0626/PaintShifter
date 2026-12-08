@@ -1,0 +1,76 @@
+using System;
+using System.IO;
+using System.Text.Json;
+
+namespace PaintShifter.Files;
+
+// User settings that are remembered between runs.
+// Stored as JSON in %AppData%\PaintShifter\settings.json
+public class AppSettings
+{
+    // Default folder for Save / Open dialogs
+    public string SaveFolder { get; set; } = DefaultSaveFolder;
+
+    // Last folder the user actually saved to or opened from (null = use SaveFolder)
+    public string? LastFolder { get; set; }
+
+    // Selected undo memory preset (-1 = pick automatically from RAM)
+    public int UndoPresetIndex { get; set; } = -1;
+
+    // ---------- Paths ----------
+
+    public static string DefaultSaveFolder =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "PaintShifter");
+
+    private static string SettingsFolder =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PaintShifter");
+
+    private static string SettingsFile => Path.Combine(SettingsFolder, "settings.json");
+
+    private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
+
+    // Folder the next Save/Open dialog should start in
+    public string StartFolder
+    {
+        get
+        {
+            if (!string.IsNullOrEmpty(LastFolder) && Directory.Exists(LastFolder)) return LastFolder;
+
+            Directory.CreateDirectory(SaveFolder); // creates Pictures\PaintShifter the first time
+            return SaveFolder;
+        }
+    }
+
+    // ---------- Load / save ----------
+
+    public static AppSettings Load()
+    {
+        try
+        {
+            if (File.Exists(SettingsFile))
+            {
+                var json = File.ReadAllText(SettingsFile);
+                return JsonSerializer.Deserialize<AppSettings>(json) ?? new AppSettings();
+            }
+        }
+        catch
+        {
+            // Broken or unreadable file -> fall back to defaults
+        }
+
+        return new AppSettings();
+    }
+
+    public void Save()
+    {
+        try
+        {
+            Directory.CreateDirectory(SettingsFolder);
+            File.WriteAllText(SettingsFile, JsonSerializer.Serialize(this, JsonOptions));
+        }
+        catch
+        {
+            // Settings are nice-to-have; never crash the app because of them
+        }
+    }
+}

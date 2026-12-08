@@ -9,6 +9,9 @@ public class PixelDocument
     public int Height { get; }
     public byte[] Pixels { get; }
 
+    // Print resolution (dots per inch). Only affects printing / physical size, not the pixels
+    public int Dpi { get; set; } = 96;
+
     public PixelDocument(int width, int height)
     {
         Width = width;

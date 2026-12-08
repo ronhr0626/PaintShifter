@@ -3,15 +3,45 @@
         xmlns:draw="using:PaintShifter.Drawing"
         x:Class="PaintShifter.MainWindow"
         Title="PaintShifter"
-        Width="1100" Height="750">
+        Width="1150" Height="800">
 
     <DockPanel Background="#2B2B2B">
 
-        <!-- Left tool panel (scrolls if the window is small) -->
-        <Border DockPanel.Dock="Left" Width="200" Background="#1E1E1E">
+        <!-- Left panel (scrolls if the window is small) -->
+        <Border DockPanel.Dock="Left" Width="230" Background="#1E1E1E">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
                 <StackPanel Spacing="10" Margin="10">
-                    <TextBlock Text="Tools" FontWeight="Bold" Foreground="White" />
+
+                    <!-- File -->
+                    <TextBlock Text="File" FontWeight="Bold" Foreground="White" />
+                    <WrapPanel>
+                        <Button x:Name="OpenButton" Content="Open" ToolTip.Tip="Ctrl+O"
+                                Foreground="White" Background="#3A3A3A" Margin="0,0,4,4" />
+                        <Button x:Name="SaveButton" Content="Save" ToolTip.Tip="Ctrl+S"
+                                Foreground="White" Background="#3A3A3A" Margin="0,0,4,4" />
+                        <Button x:Name="SaveAsButton" Content="Save As" ToolTip.Tip="Ctrl+Shift+S"
+                                Foreground="White" Background="#3A3A3A" Margin="0,0,4,4" />
+                    </WrapPanel>
+                    <!-- New image: choose size first, then press the button -->
+                    <ComboBox x:Name="SizePresetBox" HorizontalAlignment="Stretch" />
+                    <StackPanel Orientation="Horizontal" Spacing="4">
+                        <NumericUpDown x:Name="NewWidthBox" Minimum="1" Maximum="16384" Value="64"
+                                       Increment="16" FormatString="0" Width="95" />
+                        <TextBlock Text="×" Foreground="#AAAAAA" VerticalAlignment="Center" />
+                        <NumericUpDown x:Name="NewHeightBox" Minimum="1" Maximum="16384" Value="64"
+                                       Increment="16" FormatString="0" Width="95" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <TextBlock Text="DPI" Foreground="#AAAAAA" VerticalAlignment="Center" />
+                        <ComboBox x:Name="DpiBox" Width="90" />
+                    </StackPanel>
+                    <Button x:Name="NewButton" Content="New image" ToolTip.Tip="Ctrl+N"
+                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                            Foreground="White" Background="#0E639C" FontWeight="Bold" />
+                    <TextBlock x:Name="StatusText" Foreground="#AAAAAA" FontSize="11" TextWrapping="Wrap" />
+
+                    <!-- Tools -->
+                    <TextBlock Text="Tools" FontWeight="Bold" Foreground="White" Margin="0,10,0,0" />
                     <RadioButton x:Name="PencilButton" Content="Pencil (B)" GroupName="Tool"
                                  IsChecked="True" Foreground="White" />
                     <RadioButton x:Name="EraserButton" Content="Eraser (E)" GroupName="Tool"
@@ -42,7 +72,17 @@
                     <WrapPanel x:Name="Palette" />
                     <TextBox x:Name="HexBox" PlaceholderText="#RRGGBB" Text="#000000" />
 
-                    <!-- Undo memory setting -->
+                    <!-- Settings -->
+                    <TextBlock Text="Save folder" FontWeight="Bold" Foreground="White" Margin="0,10,0,0" />
+                    <TextBlock x:Name="SaveFolderText" Foreground="#AAAAAA" FontSize="11"
+                               TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <Button x:Name="ChangeFolderButton" Content="Change…"
+                                Foreground="White" Background="#3A3A3A" />
+                        <Button x:Name="OpenFolderButton" Content="Open"
+                                Foreground="White" Background="#3A3A3A" />
+                    </StackPanel>
+
                     <TextBlock Text="Undo memory" FontWeight="Bold" Foreground="White" Margin="0,10,0,0" />
                     <ComboBox x:Name="UndoMemoryBox" HorizontalAlignment="Stretch" />
                     <TextBlock x:Name="UndoInfo" Foreground="#AAAAAA" FontSize="11"
@@ -51,9 +91,11 @@
             </ScrollViewer>
         </Border>
 
-        <!-- Canvas area -->
-        <ScrollViewer HorizontalScrollBarVisibility="Auto"
-                      VerticalScrollBarVisibility="Auto">
+        <!-- Canvas area: scrollbars always visible, Ctrl + mouse wheel zooms -->
+        <ScrollViewer x:Name="CanvasScroller"
+                      HorizontalScrollBarVisibility="Auto"
+                      VerticalScrollBarVisibility="Auto"
+                      AllowAutoHide="False">
             <Grid HorizontalAlignment="Center" VerticalAlignment="Center" Margin="20">
                 <draw:CheckerCanvas />
                 <draw:DrawingSurface x:Name="Surface" />
