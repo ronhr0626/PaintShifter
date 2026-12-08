@@ -5,10 +5,14 @@
         Title="PaintShifter"
         Width="1000" Height="700">
 
-    <!-- Dark background around the canvas, checkerboard = transparent area -->
     <Grid Background="#2B2B2B">
-        <draw:CheckerCanvas Width="512" Height="512"
-                            HorizontalAlignment="Center"
-                            VerticalAlignment="Center" />
+        <ScrollViewer HorizontalScrollBarVisibility="Auto"
+                      VerticalScrollBarVisibility="Auto">
+            <!-- Checkerboard behind, drawing on top, both same size -->
+            <Grid HorizontalAlignment="Center" VerticalAlignment="Center">
+                <draw:CheckerCanvas />
+                <draw:DrawingSurface x:Name="Surface" />
+            </Grid>
+        </ScrollViewer>
     </Grid>
 </Window>
