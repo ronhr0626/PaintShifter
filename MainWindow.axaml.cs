@@ -10,17 +10,10 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
 
-        var doc = new PixelDocument(64, 64);
-
-        // Test: red diagonal + blue square so we can see real pixels
-        for (int i = 0; i < 64; i++)
-            doc.SetPixel(i, i, Colors.Red);
-
-        for (int y = 10; y < 20; y++)
-            for (int x = 40; x < 50; x++)
-                doc.SetPixel(x, y, Colors.Blue);
-
-        Surface.Document = doc;
+        // Start with an empty transparent 64x64 sprite
+        Surface.Document = new PixelDocument(64, 64);
         Surface.Zoom = 8;
+        Surface.PenColor = Colors.Black;
+        Surface.BrushSize = 1;
     }
 }
