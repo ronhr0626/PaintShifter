@@ -3,11 +3,162 @@
         xmlns:draw="using:PaintShifter.Drawing"
         x:Class="PaintShifter.MainWindow"
         Title="PaintShifter"
-        Width="1150" Height="800">
+        Width="1300" Height="850"
+        RequestedThemeVariant="Dark">
+
+    <Window.Styles>
+        <!-- Group captions at the bottom of each ribbon group (like Paint) -->
+        <Style Selector="TextBlock.caption">
+            <Setter Property="Foreground" Value="#9A9A9A" />
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="Margin" Value="0,4,0,0" />
+        </Style>
+        <!-- Vertical lines between ribbon groups -->
+        <Style Selector="Border.separator">
+            <Setter Property="Width" Value="1" />
+            <Setter Property="Background" Value="#3C3C3C" />
+            <Setter Property="Margin" Value="8,4" />
+        </Style>
+        <Style Selector="Button.ribbon">
+            <Setter Property="Foreground" Value="White" />
+            <Setter Property="Background" Value="#3A3A3A" />
+            <Setter Property="Padding" Value="8,3" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+        </Style>
+        <Style Selector="RadioButton">
+            <Setter Property="Foreground" Value="White" />
+            <Setter Property="MinHeight" Value="26" />
+        </Style>
+    </Window.Styles>
 
     <DockPanel Background="#2B2B2B">
 
-        <!-- Left panel (scrolls if the window is small) -->
+        <!-- ===================== Top ribbon (like Paint) ===================== -->
+        <Border DockPanel.Dock="Top" Background="#1E1E1E" BorderBrush="#3C3C3C" BorderThickness="0,0,0,1"
+                Padding="10,6">
+            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                <StackPanel Orientation="Horizontal">
+
+                    <!-- File -->
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Bottom" Classes="caption" Text="File" />
+                        <StackPanel Spacing="4" Width="80">
+                            <Button x:Name="OpenButton" Classes="ribbon" Content="Open" ToolTip.Tip="Ctrl+O" />
+                            <Button x:Name="SaveButton" Classes="ribbon" Content="Save" ToolTip.Tip="Ctrl+S" />
+                            <Button x:Name="SaveAsButton" Classes="ribbon" Content="Save As" ToolTip.Tip="Ctrl+Shift+S" />
+                        </StackPanel>
+                    </DockPanel>
+                    <Border Classes="separator" />
+
+                    <!-- Tools -->
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Bottom" Classes="caption" Text="Tools" />
+                        <Grid ColumnDefinitions="Auto,Auto" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="10">
+                            <RadioButton Grid.Row="0" Grid.Column="0" x:Name="PencilButton" Content="Pencil (B)"
+                                         GroupName="Tool" IsChecked="True" />
+                            <RadioButton Grid.Row="0" Grid.Column="1" x:Name="FillButton" Content="Fill (G)"
+                                         GroupName="Tool" />
+                            <RadioButton Grid.Row="1" Grid.Column="0" x:Name="EraserButton" Content="Eraser (E)"
+                                         GroupName="Tool" />
+                            <RadioButton Grid.Row="1" Grid.Column="1" x:Name="PickerButton" Content="Picker (I)"
+                                         GroupName="Tool" />
+                            <StackPanel Grid.Row="2" Grid.ColumnSpan="2" Orientation="Horizontal" Spacing="4"
+                                        Margin="0,4,0,0">
+                                <Button x:Name="UndoButton" Classes="ribbon" Content="Undo" ToolTip.Tip="Ctrl+Z" />
+                                <Button x:Name="RedoButton" Classes="ribbon" Content="Redo" ToolTip.Tip="Ctrl+Y" />
+                            </StackPanel>
+                        </Grid>
+                    </DockPanel>
+                    <Border Classes="separator" />
+
+                    <!-- Brush and zoom -->
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Bottom" Classes="caption" Text="Brush" />
+                        <StackPanel Spacing="4" Width="150">
+                            <TextBlock x:Name="SizeLabel" Text="Brush size: 1" Foreground="White" />
+                            <NumericUpDown x:Name="SizeBox" Minimum="1" Maximum="32" Value="1"
+                                           Increment="1" FormatString="0" />
+                            <TextBlock x:Name="ZoomLabel" Text="Zoom: 8x" Foreground="White" />
+                            <Slider x:Name="ZoomSlider" Minimum="1" Maximum="32" Value="8"
+                                    TickFrequency="1" IsSnapToTickEnabled="True" Margin="0,-10,0,-10" />
+                        </StackPanel>
+                    </DockPanel>
+                    <Border Classes="separator" />
+
+                    <!-- Color -->
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Bottom" Classes="caption" Text="Color" />
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+
+                            <!-- Current colour + hex -->
+                            <StackPanel Spacing="4" Width="80">
+                                <Border x:Name="ColorSwatch" Height="44" CornerRadius="6"
+                                        BorderBrush="White" BorderThickness="1" Background="Black"
+                                        Cursor="Hand" ToolTip.Tip="Current colour: click to change it" />
+                                <TextBox x:Name="HexBox" PlaceholderText="#RRGGBB" Text="#000000"
+                                         FontSize="12" MinHeight="26" Padding="4,2" />
+                            </StackPanel>
+
+                            <!-- 4 rows: transparent + 27 preset colours, then 1 row of own colours -->
+                            <StackPanel Spacing="2" Width="154">
+                                <UniformGrid x:Name="Palette" Columns="7" />
+                                <UniformGrid x:Name="CustomPalette" Columns="7" Margin="0,3,0,0" />
+                            </StackPanel>
+
+                            <!-- Change color: click to open the spectrum, click again (or ✕) to close.
+                                 It stays open while you pick boxes and drag in the spectrum -->
+                            <Panel>
+                                <ToggleButton x:Name="ChangeColorButton" VerticalAlignment="Stretch" Width="80"
+                                              Foreground="White" Background="#3A3A3A"
+                                              HorizontalContentAlignment="Center"
+                                              ToolTip.Tip="Open / close the colour spectrum for the selected box">
+                                    <TextBlock Text="Change color ▾" TextWrapping="Wrap" TextAlignment="Center" />
+                                </ToggleButton>
+                                <Popup x:Name="ChangeColorPopup"
+                                       PlacementTarget="{Binding #ChangeColorButton}"
+                                       Placement="BottomEdgeAlignedRight"
+                                       IsLightDismissEnabled="False"
+                                       IsOpen="{Binding #ChangeColorButton.IsChecked}">
+                                    <Border Background="#252526" BorderBrush="#555555" BorderThickness="1"
+                                            CornerRadius="6" Padding="8">
+                                        <StackPanel Spacing="6">
+                                            <!-- Header: click it to close -->
+                                            <Button x:Name="CloseColorButton" HorizontalAlignment="Stretch"
+                                                    HorizontalContentAlignment="Stretch"
+                                                    Background="#3A3A3A" Foreground="White"
+                                                    ToolTip.Tip="Close">
+                                                <DockPanel>
+                                                    <TextBlock DockPanel.Dock="Right" Text="✕" />
+                                                    <TextBlock Text="Change color" FontWeight="Bold" />
+                                                </DockPanel>
+                                            </Button>
+                                            <ColorView x:Name="ColorPick" Width="320"
+                                                       IsColorPaletteVisible="False"
+                                                       IsAccentColorsVisible="False"
+                                                       IsColorModelVisible="False"
+                                                       IsColorPreviewVisible="False"
+                                                       ColorSpectrumComponents="SaturationValue" />
+
+                                            <!-- Colour bar: shows the chosen colour, click it to use the colour and close -->
+                                            <Border x:Name="UseColorBar" Height="40" CornerRadius="4"
+                                                    BorderBrush="White" BorderThickness="1" Background="Black"
+                                                    Cursor="Hand" ToolTip.Tip="Use this colour and close" />
+                                            <TextBlock Text="▲ Click the colour bar to choose this colour"
+                                                       Foreground="#CCCCCC" FontSize="12"
+                                                       HorizontalAlignment="Center" />
+                                        </StackPanel>
+                                    </Border>
+                                </Popup>
+                            </Panel>
+                        </StackPanel>
+                    </DockPanel>
+                </StackPanel>
+            </ScrollViewer>
+        </Border>
+
+        <!-- ===================== Left panel: new document + settings ===================== -->
         <Border DockPanel.Dock="Left" Width="230" Background="#1E1E1E">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
                 <StackPanel Spacing="10" Margin="10">
@@ -35,17 +186,8 @@
                             Foreground="White" Background="#0E639C" FontWeight="Bold" />
                     <TextBlock x:Name="StatusText" Foreground="#AAAAAA" FontSize="11" TextWrapping="Wrap" />
 
-                    <!-- File -->
-                    <TextBlock Text="File" FontWeight="Bold" Foreground="White" Margin="0,10,0,0" />
-                    <WrapPanel>
-                        <Button x:Name="OpenButton" Content="Open" ToolTip.Tip="Ctrl+O"
-                                Foreground="White" Background="#3A3A3A" Margin="0,0,4,4" />
-                        <Button x:Name="SaveButton" Content="Save" ToolTip.Tip="Ctrl+S"
-                                Foreground="White" Background="#3A3A3A" Margin="0,0,4,4" />
-                        <Button x:Name="SaveAsButton" Content="Save As" ToolTip.Tip="Ctrl+Shift+S"
-                                Foreground="White" Background="#3A3A3A" Margin="0,0,4,4" />
-                    </WrapPanel>
-                    <TextBlock Text="Save folder" Foreground="#AAAAAA" />
+                    <!-- Save folder -->
+                    <TextBlock Text="Save folder" FontWeight="Bold" Foreground="White" Margin="0,10,0,0" />
                     <TextBlock x:Name="SaveFolderText" Foreground="#AAAAAA" FontSize="11"
                                TextWrapping="Wrap" />
                     <StackPanel Orientation="Horizontal" Spacing="6">
@@ -54,48 +196,6 @@
                         <Button x:Name="OpenFolderButton" Content="Show folder" ToolTip.Tip="Open the folder in File Explorer"
                                 Foreground="White" Background="#3A3A3A" />
                     </StackPanel>
-
-                    <!-- Tools -->
-                    <TextBlock Text="Tools" FontWeight="Bold" Foreground="White" Margin="0,10,0,0" />
-                    <RadioButton x:Name="PencilButton" Content="Pencil (B)" GroupName="Tool"
-                                 IsChecked="True" Foreground="White" />
-                    <RadioButton x:Name="EraserButton" Content="Eraser (E)" GroupName="Tool"
-                                 Foreground="White" />
-                    <RadioButton x:Name="FillButton" Content="Fill (G)" GroupName="Tool"
-                                 Foreground="White" />
-                    <RadioButton x:Name="PickerButton" Content="Picker (I)" GroupName="Tool"
-                                 Foreground="White" />
-
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <Button x:Name="UndoButton" Content="Undo" ToolTip.Tip="Ctrl+Z"
-                                Foreground="White" Background="#3A3A3A" />
-                        <Button x:Name="RedoButton" Content="Redo" ToolTip.Tip="Ctrl+Y"
-                                Foreground="White" Background="#3A3A3A" />
-                    </StackPanel>
-
-                    <TextBlock x:Name="SizeLabel" Text="Brush size: 1" Foreground="White" />
-                    <NumericUpDown x:Name="SizeBox" Minimum="1" Maximum="32" Value="1"
-                                   Increment="1" FormatString="0" />
-
-                    <TextBlock x:Name="ZoomLabel" Text="Zoom: 8x" Foreground="White" />
-                    <Slider x:Name="ZoomSlider" Minimum="1" Maximum="32" Value="8"
-                            TickFrequency="1" IsSnapToTickEnabled="True" />
-
-                    <TextBlock Text="Color" Foreground="White" />
-                    <Border x:Name="ColorSwatch" Height="32" CornerRadius="4"
-                            BorderBrush="White" BorderThickness="1" Background="Black" />
-                    <WrapPanel x:Name="Palette" />
-                    <TextBox x:Name="HexBox" PlaceholderText="#RRGGBB" Text="#000000" />
-
-                    <!-- Full colour picker: spectrum, alpha, RGB/HSV/hex -->
-                    <ColorPicker x:Name="ColorPick" HorizontalAlignment="Stretch"
-                                 ToolTip.Tip="More colors: click to open the colour picker" />
-
-                    <!-- The user's own colour boxes -->
-                    <TextBlock Text="My colors" Foreground="White" />
-                    <WrapPanel x:Name="CustomPalette" />
-                    <TextBlock Text="Click + to save the current colour · right-click a box to replace it"
-                               Foreground="#AAAAAA" FontSize="11" TextWrapping="Wrap" />
 
                     <!-- Undo memory setting -->
                     <TextBlock Text="Undo memory" FontWeight="Bold" Foreground="White" Margin="0,10,0,0" />
@@ -106,7 +206,7 @@
             </ScrollViewer>
         </Border>
 
-        <!-- Canvas area: scrollbars always visible, Ctrl + mouse wheel zooms -->
+        <!-- ===================== Canvas: scrollbars always visible, Ctrl + wheel zooms ===================== -->
         <ScrollViewer x:Name="CanvasScroller"
                       HorizontalScrollBarVisibility="Auto"
                       VerticalScrollBarVisibility="Auto"

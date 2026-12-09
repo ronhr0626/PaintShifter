@@ -17,13 +17,14 @@ namespace PaintShifter;
 
 public partial class MainWindow : Window
 {
-    // Classic 16-colour palette
+    // Preset colours. The palette starts with the transparent (eraser) box,
+    // then these 27 colours fill 4 rows of 7. Row 5 is the user's own colours.
     private static readonly string[] PaletteColors =
     {
-        "#000000", "#FFFFFF", "#7F7F7F", "#C3C3C3",
-        "#880015", "#ED1C24", "#FF7F27", "#FFF200",
-        "#22B14C", "#B5E61D", "#00A2E8", "#99D9EA",
-        "#3F48CC", "#7092BE", "#A349A4", "#C8BFE7"
+        "#000000", "#880015", "#7A4A1E", "#808000", "#1E6B2E", "#1F2A7A",            // row 1 (after transparent)
+        "#4B1A6B", "#7F7F7F", "#ED1C24", "#FF7F27", "#FFF200", "#22B14C", "#0078D7", // row 2
+        "#A349A4", "#FFFFFF", "#FFAEC9", "#FFD3A8", "#FFF9A8", "#B5E61D", "#99D9EA", // row 3
+        "#C8BFE7", "#404040", "#C0C0C0", "#F1C27D", "#8D5524", "#008080", "#FF00FF"  // row 4
     };
 
     // Undo memory presets: which PC size -> how much memory undo may use
@@ -63,8 +64,19 @@ public partial class MainWindow : Window
 
     private static readonly int[] DpiChoices = { 96, 150, 300 };
 
-    private const int CustomColorSlots = 16;
-    private bool _settingColor; // stops SetColor <-> ColorPicker from calling each other forever
+    // Bottom colour row: 7 boxes for the user's own colours
+    private const int CustomColorSlots = 7;
+    private static readonly Color TransparentColor = Color.FromArgb(0, 0, 0, 0);
+
+    private bool _settingColor; // stops SetColor <-> colour spectrum from calling each other forever
+
+    // All colour boxes, so we can highlight the active one
+    private readonly List<Border> _presetBoxes = new();
+    private readonly List<Border> _customBoxes = new();
+    private Border? _transparentBox;
+    private Border? _activeBox;
+    private int _activeCustomSlot = -1; // index in "My colors", -1 = not a custom box
+    private int _activePresetSlot = -1; // index in the palette, -1 = not a palette box
 
     private bool _applyingPreset; // stops the size boxes from switching the preset to "Custom" while we fill them
 
@@ -84,11 +96,28 @@ public partial class MainWindow : Window
 
         BuildPalette();
         BuildCustomPalette();
-        ColorPick.ColorChanged += (_, e) => SetColor(e.NewColor);
+        SetActiveBox(_presetBoxes[0], presetSlot: 0); // start with black selected
+        ColorPick.ColorChanged += (_, e) => { if (!_settingColor) ApplyChosenColor(e.NewColor); };
+        CloseColorButton.Click += (_, _) => ChangeColorButton.IsChecked = false;
+
+        // Clicking the big current-colour box opens Change color for the selected box
+        ColorSwatch.PointerPressed += (_, e) =>
+        {
+            ChangeColorButton.IsChecked = !(ChangeColorButton.IsChecked ?? false);
+            e.Handled = true;
+        };
+
+        // Clicking the colour bar under the spectrum chooses the colour and closes the box
+        UseColorBar.PointerPressed += (_, e) =>
+        {
+            ChangeColorButton.IsChecked = false;
+            e.Handled = true;
+        };
+
         SetColor(Colors.Black);
         SetupUndoMemory();
         SetupNewImagePresets();
-        SetDocument(new PixelDocument(64, 64), null);
+        SetDocument(new PixelDocument(64, 64) { Dpi = SelectedDpi }, null);
         UpdateSaveFolderText();
 
         // File buttons
@@ -150,7 +179,7 @@ public partial class MainWindow : Window
         HexBox.KeyDown += (_, e) =>
         {
             if (e.Key == Key.Enter && Color.TryParse(HexBox.Text, out var c))
-                SetColor(c);
+                ApplyChosenColor(c);
         };
     }
 
@@ -447,24 +476,111 @@ public partial class MainWindow : Window
 
     private void BuildPalette()
     {
-        foreach (var hex in PaletteColors)
+        Palette.Children.Clear();
+        _presetBoxes.Clear();
+
+        // First box: always transparent (works like an eraser), locked. Shown as a checkerboard
+        _transparentBox = MakeColorBox();
+        _transparentBox.Child = new CheckerCanvas { CellSize = 5 };
+        ToolTip.SetTip(_transparentBox, "Transparent: draw or fill to erase pixels");
+        _transparentBox.PointerPressed += (_, e) =>
         {
-            var color = Color.Parse(hex);
-            var swatch = new Border
+            SetColor(TransparentColor);
+            SetActiveBox(_transparentBox, -1);
+            e.Handled = true;
+        };
+        Palette.Children.Add(_transparentBox);
+
+        while (_settings.PaletteOverrides.Count < PaletteColors.Length) _settings.PaletteOverrides.Add("");
+
+        for (int i = 0; i < PaletteColors.Length; i++)
+        {
+            int slot = i; // capture for the lambda
+            var box = MakeColorBox();
+            box.PointerPressed += (_, e) =>
             {
-                Width = 24,
-                Height = 24,
-                Margin = new Thickness(2),
-                Background = new SolidColorBrush(color),
-                BorderBrush = Brushes.Gray,
-                BorderThickness = new Thickness(1),
-                Cursor = new Cursor(StandardCursorType.Hand)
+                if (e.GetCurrentPoint(this).Properties.IsRightButtonPressed) return; // menu
+                SetColor(PaletteColor(slot));
+                SetActiveBox(box, presetSlot: slot); // the spectrum now edits this box
+                e.Handled = true;
             };
-            swatch.PointerPressed += (_, _) => SetColor(color);
-            Palette.Children.Add(swatch);
+            box.ContextMenu = MakePaletteBoxMenu(slot);
+            _presetBoxes.Add(box);
+            Palette.Children.Add(box);
+            DrawPaletteSlot(slot);
         }
     }
 
+    // Palette colour: the user's edit if there is one, otherwise the default
+    private Color PaletteColor(int slot) =>
+        Color.TryParse(_settings.PaletteOverrides[slot], out var c) ? c : Color.Parse(PaletteColors[slot]);
+
+    private void DrawPaletteSlot(int slot)
+    {
+        var c = PaletteColor(slot);
+        _presetBoxes[slot].Background = new SolidColorBrush(c);
+        ToolTip.SetTip(_presetBoxes[slot], $"{ToHex(c)} · right-click to reset");
+    }
+
+    // Right-click menu for palette boxes: put the colours back to the defaults
+    private ContextMenu MakePaletteBoxMenu(int slot)
+    {
+        var reset = new MenuItem { Header = "Reset this colour" };
+        reset.Click += (_, _) =>
+        {
+            _settings.PaletteOverrides[slot] = "";
+            _settings.Save();
+            DrawPaletteSlot(slot);
+            if (_activePresetSlot == slot) SetColor(PaletteColor(slot));
+        };
+
+        var resetAll = new MenuItem { Header = "Reset all palette colours" };
+        resetAll.Click += (_, _) =>
+        {
+            for (int i = 0; i < PaletteColors.Length; i++)
+            {
+                _settings.PaletteOverrides[i] = "";
+                DrawPaletteSlot(i);
+            }
+            _settings.Save();
+            if (_activePresetSlot >= 0) SetColor(PaletteColor(_activePresetSlot));
+        };
+
+        return new ContextMenu { ItemsSource = new object[] { reset, resetAll } };
+    }
+
+    private static Border MakeColorBox() => new()
+    {
+        Height = 19,
+        Margin = new Thickness(1),
+        BorderBrush = Brushes.Gray,
+        BorderThickness = new Thickness(1),
+        Cursor = new Cursor(StandardCursorType.Hand),
+        ClipToBounds = true
+    };
+
+    // The active box gets a thick white frame, all others a thin grey one
+    private void SetActiveBox(Border? box, int customSlot = -1, int presetSlot = -1)
+    {
+        foreach (var b in _presetBoxes.Concat(_customBoxes).Append(_transparentBox!))
+        {
+            if (b == null) continue;
+            b.BorderBrush = Brushes.Gray;
+            b.BorderThickness = new Thickness(1);
+        }
+
+        _activeBox = box;
+        _activeCustomSlot = customSlot;
+        _activePresetSlot = presetSlot;
+
+        if (box != null)
+        {
+            box.BorderBrush = Brushes.White;
+            box.BorderThickness = new Thickness(2.5);
+        }
+    }
+
+    // Sets the pen colour and updates swatch, hex box and spectrum (does not touch any box)
     private void SetColor(Color c)
     {
         if (_settingColor) return;
@@ -472,8 +588,9 @@ public partial class MainWindow : Window
 
         Surface.PenColor = c;
         ColorSwatch.Background = new SolidColorBrush(c);
+        UseColorBar.Background = new SolidColorBrush(c);
         ColorPick.Color = c;
-        HexBox.Text = ToHex(c);
+        HexBox.Text = c.A == 0 ? "Transparent" : ToHex(c);
 
         // Picking a colour switches back to a painting tool (keep Fill if it is active)
         if (Surface.Tool != ToolType.Fill)
@@ -482,11 +599,41 @@ public partial class MainWindow : Window
         _settingColor = false;
     }
 
+    // A colour chosen in the spectrum or hex box goes into the active box (palette or "My colors").
+    // If the transparent box is active, it goes into the first empty "My colors" box instead.
+    private void ApplyChosenColor(Color c)
+    {
+        if (c.A == 0) c = Color.FromArgb(255, c.R, c.G, c.B); // never make an invisible colour box
+        var hex = $"#{c.A:X2}{c.R:X2}{c.G:X2}{c.B:X2}";
+
+        if (_activePresetSlot >= 0)
+        {
+            _settings.PaletteOverrides[_activePresetSlot] = hex;
+            _settings.Save();
+            DrawPaletteSlot(_activePresetSlot);
+        }
+        else
+        {
+            int slot = _activeCustomSlot;
+            if (slot < 0) slot = _settings.CustomColors.FindIndex(h => !Color.TryParse(h, out _));
+
+            if (slot >= 0 && slot < CustomColorSlots)
+            {
+                _settings.CustomColors[slot] = hex;
+                _settings.Save();
+                DrawCustomSlot(slot);
+                SetActiveBox(_customBoxes[slot], customSlot: slot);
+            }
+        }
+
+        SetColor(c);
+    }
+
     // #RRGGBB, or #AARRGGBB when the colour is semi-transparent
     private static string ToHex(Color c) =>
         c.A == 255 ? $"#{c.R:X2}{c.G:X2}{c.B:X2}" : $"#{c.A:X2}{c.R:X2}{c.G:X2}{c.B:X2}";
 
-    // ---------- My colors (custom colour boxes) ----------
+    // ---------- Bottom row: the user's own colours ----------
 
     private void BuildCustomPalette()
     {
@@ -494,19 +641,16 @@ public partial class MainWindow : Window
         while (_settings.CustomColors.Count < CustomColorSlots) _settings.CustomColors.Add("");
 
         CustomPalette.Children.Clear();
+        _customBoxes.Clear();
+
+        // The user's own colours
         for (int i = 0; i < CustomColorSlots; i++)
         {
             int slot = i; // capture for the lambda
-            var box = new Border
-            {
-                Width = 24,
-                Height = 24,
-                Margin = new Thickness(2),
-                BorderBrush = Brushes.Gray,
-                BorderThickness = new Thickness(1),
-                Cursor = new Cursor(StandardCursorType.Hand)
-            };
+            var box = MakeColorBox();
             box.PointerPressed += (_, e) => OnCustomColorPressed(slot, e);
+            box.ContextMenu = MakeCustomBoxMenu(slot);
+            _customBoxes.Add(box);
             CustomPalette.Children.Add(box);
             DrawCustomSlot(slot);
         }
@@ -514,14 +658,14 @@ public partial class MainWindow : Window
 
     private void DrawCustomSlot(int slot)
     {
-        var box = (Border)CustomPalette.Children[slot];
+        var box = _customBoxes[slot];
         var hex = _settings.CustomColors[slot];
 
         if (Color.TryParse(hex, out var color))
         {
             box.Background = new SolidColorBrush(color);
             box.Child = null;
-            ToolTip.SetTip(box, ToHex(color));
+            ToolTip.SetTip(box, $"{ToHex(color)} · right-click to clear or replace");
         }
         else
         {
@@ -534,29 +678,62 @@ public partial class MainWindow : Window
                 HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
                 VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
             };
-            ToolTip.SetTip(box, "Empty: click to save the current colour here");
+            ToolTip.SetTip(box, "Empty: click to choose a colour for this box");
         }
     }
 
     private void OnCustomColorPressed(int slot, PointerPressedEventArgs e)
     {
-        bool right = e.GetCurrentPoint(this).Properties.IsRightButtonPressed;
-        bool empty = !Color.TryParse(_settings.CustomColors[slot], out var saved);
+        // Right-click opens the box menu (see BuildCustomPalette)
+        if (e.GetCurrentPoint(this).Properties.IsRightButtonPressed) return;
 
-        if (right || empty)
-        {
-            // Save the current colour into this box
-            var c = Surface.PenColor;
-            _settings.CustomColors[slot] = $"#{c.A:X2}{c.R:X2}{c.G:X2}{c.B:X2}";
-            _settings.Save();
-            DrawCustomSlot(slot);
-        }
-        else
+        SetActiveBox(_customBoxes[slot], slot); // the spectrum now edits this box
+
+        if (Color.TryParse(_settings.CustomColors[slot], out var saved))
         {
             SetColor(saved);
         }
+        else
+        {
+            // Empty "+" box: open the spectrum so the user can pick a colour for it
+            ChangeColorButton.IsChecked = true;
+        }
 
         e.Handled = true;
+    }
+
+    // Right-click menu for the user's own colour boxes
+    private ContextMenu MakeCustomBoxMenu(int slot)
+    {
+        var replace = new MenuItem { Header = "Put current colour here" };
+        replace.Click += (_, _) =>
+        {
+            var c = Surface.PenColor;
+            if (c.A == 0) return; // transparent has its own box
+            _settings.CustomColors[slot] = $"#{c.A:X2}{c.R:X2}{c.G:X2}{c.B:X2}";
+            _settings.Save();
+            DrawCustomSlot(slot);
+            SetActiveBox(_customBoxes[slot], slot);
+        };
+
+        var clear = new MenuItem { Header = "Clear this box" };
+        clear.Click += (_, _) => ClearCustomSlot(slot);
+
+        var clearAll = new MenuItem { Header = "Clear all my colours" };
+        clearAll.Click += (_, _) =>
+        {
+            for (int i = 0; i < CustomColorSlots; i++) ClearCustomSlot(i);
+        };
+
+        return new ContextMenu { ItemsSource = new object[] { replace, clear, new Separator(), clearAll } };
+    }
+
+    private void ClearCustomSlot(int slot)
+    {
+        _settings.CustomColors[slot] = "";
+        _settings.Save();
+        DrawCustomSlot(slot);
+        if (_activeCustomSlot == slot) SetActiveBox(_presetBoxes[0], presetSlot: 0); // fall back to black
     }
 
     private void SetTool(ToolType tool)
@@ -574,6 +751,8 @@ public partial class MainWindow : Window
     {
         base.OnKeyDown(e);
         if (e.Source is TextBox) return; // don't trigger while typing in a text field
+
+        if (e.Key == Key.Escape) { ChangeColorButton.IsChecked = false; return; }
 
         bool ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control);
         bool shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);

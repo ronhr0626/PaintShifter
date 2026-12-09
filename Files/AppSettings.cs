@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace PaintShifter.Files;
 
@@ -18,6 +19,12 @@ public class AppSettings
     // The user's own saved colours ("My colors"), as #AARRGGBB. Empty string = empty box
     public List<string> CustomColors { get; set; } = new();
 
+    // The user's edits to the 27 palette colours, as #AARRGGBB. Empty string = default colour
+    public List<string> PaletteOverrides { get; set; } = new();
+
+    // Whether the "More colors" spectrum was open last time
+    public bool MoreColorsOpen { get; set; }
+
     // Selected undo memory preset (-1 = pick automatically from RAM)
     public int UndoPresetIndex { get; set; } = -1;
 
@@ -33,7 +40,8 @@ public class AppSettings
 
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
-    // Folder the next Save/Open dialog should start in
+    // Folder the next Save/Open dialog should start in (worked out, not saved in the file)
+    [JsonIgnore]
     public string StartFolder
     {
         get
