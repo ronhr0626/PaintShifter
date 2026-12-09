@@ -63,6 +63,9 @@ public partial class MainWindow : Window
 
     private static readonly int[] DpiChoices = { 96, 150, 300 };
 
+    private const int CustomColorSlots = 16;
+    private bool _settingColor; // stops SetColor <-> ColorPicker from calling each other forever
+
     private bool _applyingPreset; // stops the size boxes from switching the preset to "Custom" while we fill them
 
     // Total RAM in this machine, read from .NET
@@ -80,6 +83,8 @@ public partial class MainWindow : Window
         InitializeComponent();
 
         BuildPalette();
+        BuildCustomPalette();
+        ColorPick.ColorChanged += (_, e) => SetColor(e.NewColor);
         SetColor(Colors.Black);
         SetupUndoMemory();
         SetupNewImagePresets();
@@ -462,13 +467,96 @@ public partial class MainWindow : Window
 
     private void SetColor(Color c)
     {
+        if (_settingColor) return;
+        _settingColor = true;
+
         Surface.PenColor = c;
         ColorSwatch.Background = new SolidColorBrush(c);
-        HexBox.Text = $"#{c.R:X2}{c.G:X2}{c.B:X2}";
+        ColorPick.Color = c;
+        HexBox.Text = ToHex(c);
 
         // Picking a colour switches back to a painting tool (keep Fill if it is active)
         if (Surface.Tool != ToolType.Fill)
             SetTool(ToolType.Pencil);
+
+        _settingColor = false;
+    }
+
+    // #RRGGBB, or #AARRGGBB when the colour is semi-transparent
+    private static string ToHex(Color c) =>
+        c.A == 255 ? $"#{c.R:X2}{c.G:X2}{c.B:X2}" : $"#{c.A:X2}{c.R:X2}{c.G:X2}{c.B:X2}";
+
+    // ---------- My colors (custom colour boxes) ----------
+
+    private void BuildCustomPalette()
+    {
+        // Make sure the saved list always has one entry per box
+        while (_settings.CustomColors.Count < CustomColorSlots) _settings.CustomColors.Add("");
+
+        CustomPalette.Children.Clear();
+        for (int i = 0; i < CustomColorSlots; i++)
+        {
+            int slot = i; // capture for the lambda
+            var box = new Border
+            {
+                Width = 24,
+                Height = 24,
+                Margin = new Thickness(2),
+                BorderBrush = Brushes.Gray,
+                BorderThickness = new Thickness(1),
+                Cursor = new Cursor(StandardCursorType.Hand)
+            };
+            box.PointerPressed += (_, e) => OnCustomColorPressed(slot, e);
+            CustomPalette.Children.Add(box);
+            DrawCustomSlot(slot);
+        }
+    }
+
+    private void DrawCustomSlot(int slot)
+    {
+        var box = (Border)CustomPalette.Children[slot];
+        var hex = _settings.CustomColors[slot];
+
+        if (Color.TryParse(hex, out var color))
+        {
+            box.Background = new SolidColorBrush(color);
+            box.Child = null;
+            ToolTip.SetTip(box, ToHex(color));
+        }
+        else
+        {
+            // Empty box: dark with a "+"
+            box.Background = new SolidColorBrush(Color.Parse("#2B2B2B"));
+            box.Child = new TextBlock
+            {
+                Text = "+",
+                Foreground = Brushes.Gray,
+                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
+            };
+            ToolTip.SetTip(box, "Empty: click to save the current colour here");
+        }
+    }
+
+    private void OnCustomColorPressed(int slot, PointerPressedEventArgs e)
+    {
+        bool right = e.GetCurrentPoint(this).Properties.IsRightButtonPressed;
+        bool empty = !Color.TryParse(_settings.CustomColors[slot], out var saved);
+
+        if (right || empty)
+        {
+            // Save the current colour into this box
+            var c = Surface.PenColor;
+            _settings.CustomColors[slot] = $"#{c.A:X2}{c.R:X2}{c.G:X2}{c.B:X2}";
+            _settings.Save();
+            DrawCustomSlot(slot);
+        }
+        else
+        {
+            SetColor(saved);
+        }
+
+        e.Handled = true;
     }
 
     private void SetTool(ToolType tool)

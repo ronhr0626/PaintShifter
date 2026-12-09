@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
 
@@ -13,6 +14,9 @@ public class AppSettings
 
     // Last folder the user actually saved to or opened from (null = use SaveFolder)
     public string? LastFolder { get; set; }
+
+    // The user's own saved colours ("My colors"), as #AARRGGBB. Empty string = empty box
+    public List<string> CustomColors { get; set; } = new();
 
     // Selected undo memory preset (-1 = pick automatically from RAM)
     public int UndoPresetIndex { get; set; } = -1;

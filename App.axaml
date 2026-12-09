@@ -6,5 +6,7 @@
 
     <Application.Styles>
         <FluentTheme />
+        <!-- Styles for the colour picker control (Avalonia.Controls.ColorPicker package) -->
+        <StyleInclude Source="avares://Avalonia.Controls.ColorPicker/Themes/Fluent/Fluent.xaml" />
     </Application.Styles>
 </Application>
