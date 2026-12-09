@@ -18,4 +18,8 @@
     </PackageReference>
     <PackageReference Include="Magick.NET-Q8-AnyCPU" Version="15.1.2" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Pixel fonts (SIL Open Font License) bundled inside the program -->
+    <AvaloniaResource Include="Assets\**" />
+  </ItemGroup>
 </Project>

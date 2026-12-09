@@ -31,6 +31,18 @@
             <Setter Property="Foreground" Value="White" />
             <Setter Property="MinHeight" Value="26" />
         </Style>
+        <!-- Text box on the paper: always see-through, also while typing or with the mouse over it -->
+        <Style Selector="TextBox#CanvasTextBox /template/ Border#PART_BorderElement">
+            <Setter Property="Background" Value="Transparent" />
+        </Style>
+        <Style Selector="TextBox#CanvasTextBox:focus /template/ Border#PART_BorderElement">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="#0E639C" />
+            <Setter Property="BorderThickness" Value="1" />
+        </Style>
+        <Style Selector="TextBox#CanvasTextBox:pointerover /template/ Border#PART_BorderElement">
+            <Setter Property="Background" Value="Transparent" />
+        </Style>
     </Window.Styles>
 
     <DockPanel Background="#2B2B2B">
@@ -55,7 +67,7 @@
                     <!-- Tools -->
                     <DockPanel>
                         <TextBlock DockPanel.Dock="Bottom" Classes="caption" Text="Tools" />
-                        <Grid ColumnDefinitions="Auto,Auto" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="10">
+                        <Grid ColumnDefinitions="Auto,Auto" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="10">
                             <RadioButton Grid.Row="0" Grid.Column="0" x:Name="PencilButton" Content="Pencil (B)"
                                          GroupName="Tool" IsChecked="True" />
                             <RadioButton Grid.Row="0" Grid.Column="1" x:Name="FillButton" Content="Fill (G)"
@@ -64,7 +76,12 @@
                                          GroupName="Tool" />
                             <RadioButton Grid.Row="1" Grid.Column="1" x:Name="PickerButton" Content="Picker (I)"
                                          GroupName="Tool" />
-                            <StackPanel Grid.Row="2" Grid.ColumnSpan="2" Orientation="Horizontal" Spacing="4"
+                            <RadioButton Grid.Row="2" Grid.Column="0" x:Name="TextButton" Content="Text (A)"
+                                         GroupName="Tool" ToolTip.Tip="Click in the image, then type" />
+                            <RadioButton Grid.Row="2" Grid.Column="1" x:Name="ZoomToolButton" Content="Zoom (Z)"
+                                         GroupName="Tool"
+                                         ToolTip.Tip="Drag a box to zoom into it. Click = zoom in, right-click = zoom out" />
+                            <StackPanel Grid.Row="3" Grid.ColumnSpan="2" Orientation="Horizontal" Spacing="4"
                                         Margin="0,4,0,0">
                                 <Button x:Name="UndoButton" Classes="ribbon" Content="Undo" ToolTip.Tip="Ctrl+Z" />
                                 <Button x:Name="RedoButton" Classes="ribbon" Content="Redo" ToolTip.Tip="Ctrl+Y" />
@@ -73,15 +90,43 @@
                     </DockPanel>
                     <Border Classes="separator" />
 
+                    <!-- Shapes (like Paint): drag to draw, hold Shift for perfect shapes -->
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Bottom" Classes="caption" Text="Shapes" />
+                        <Grid ColumnDefinitions="Auto,Auto" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="10">
+                            <RadioButton Grid.Row="0" Grid.Column="0" x:Name="LineButton" Content="Line (L)"
+                                         GroupName="Tool" ToolTip.Tip="Drag to draw a line. Shift = 45° steps" />
+                            <RadioButton Grid.Row="0" Grid.Column="1" x:Name="RectButton" Content="Rectangle (R)"
+                                         GroupName="Tool" ToolTip.Tip="Drag from corner to corner. Shift = square" />
+                            <RadioButton Grid.Row="1" Grid.Column="0" x:Name="EllipseButton" Content="Ellipse (O)"
+                                         GroupName="Tool" ToolTip.Tip="Drag a box around it. Shift = circle" />
+                            <RadioButton Grid.Row="1" Grid.Column="1" x:Name="TriangleButton" Content="Triangle (T)"
+                                         GroupName="Tool" ToolTip.Tip="Drag a box around it. Shift = equal sides" />
+                            <ComboBox Grid.Row="2" Grid.ColumnSpan="2" x:Name="ShapeModeBox"
+                                      HorizontalAlignment="Stretch" Margin="0,4,0,0"
+                                      ToolTip.Tip="Outline = only the edge (thickness = brush size). Fill = solid shape">
+                                <ComboBoxItem Content="Outline" />
+                                <ComboBoxItem Content="Fill" />
+                            </ComboBox>
+                        </Grid>
+                    </DockPanel>
+                    <Border Classes="separator" />
+
                     <!-- Brush and zoom -->
                     <DockPanel>
                         <TextBlock DockPanel.Dock="Bottom" Classes="caption" Text="Brush" />
-                        <StackPanel Spacing="4" Width="150">
+                        <StackPanel Spacing="4" Width="190">
                             <TextBlock x:Name="SizeLabel" Text="Brush size: 1" Foreground="White" />
                             <NumericUpDown x:Name="SizeBox" Minimum="1" Maximum="32" Value="1"
                                            Increment="1" FormatString="0" />
-                            <TextBlock x:Name="ZoomLabel" Text="Zoom: 8x" Foreground="White" />
-                            <Slider x:Name="ZoomSlider" Minimum="1" Maximum="32" Value="8"
+                            <DockPanel>
+                                <Button x:Name="FitButton" DockPanel.Dock="Right" Content="Fit" Classes="ribbon"
+                                        Padding="6,1" Margin="4,0,0,0" ToolTip.Tip="Whole image in the window (Ctrl+0)" />
+                                <Button x:Name="ActualSizeButton" DockPanel.Dock="Right" Content="100%" Classes="ribbon"
+                                        Padding="6,1" ToolTip.Tip="Real size, 1 image pixel = 1 screen pixel (Ctrl+1)" />
+                                <TextBlock x:Name="ZoomLabel" Text="Zoom: 8x" Foreground="White" VerticalAlignment="Center" />
+                            </DockPanel>
+                            <Slider x:Name="ZoomSlider" Minimum="1" Maximum="64" Value="8"
                                     TickFrequency="1" IsSnapToTickEnabled="True" Margin="0,-10,0,-10" />
                         </StackPanel>
                     </DockPanel>
@@ -163,6 +208,49 @@
             <ScrollViewer VerticalScrollBarVisibility="Auto">
                 <StackPanel Spacing="10" Margin="10">
 
+                    <!-- Text options: only visible while the Text tool is selected -->
+                    <Border x:Name="TextPanel" IsVisible="False" Background="#252526" CornerRadius="6"
+                            Padding="8" BorderBrush="#0E639C" BorderThickness="1">
+                        <StackPanel Spacing="6">
+                            <DockPanel>
+                                <Button x:Name="CloseTextButton" DockPanel.Dock="Right" Content="✕"
+                                        Padding="8,2" Background="Transparent" Foreground="White"
+                                        ToolTip.Tip="Close (keeps text that is placed in the image)" />
+                                <TextBlock Text="Text" FontWeight="Bold" Foreground="White"
+                                           VerticalAlignment="Center" />
+                            </DockPanel>
+                            <ComboBox x:Name="FontBox" HorizontalAlignment="Stretch" MaxDropDownHeight="400" />
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <TextBlock Text="Size" Foreground="#AAAAAA" VerticalAlignment="Center" />
+                                <NumericUpDown x:Name="TextSizeBox" Minimum="4" Maximum="400" Value="16"
+                                               Increment="1" FormatString="0" Width="110" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <ToggleButton x:Name="BoldButton" Content="B" FontWeight="Bold" Width="34"
+                                              HorizontalContentAlignment="Center" ToolTip.Tip="Bold" />
+                                <ToggleButton x:Name="ItalicButton" Content="I" FontStyle="Italic" Width="34"
+                                              HorizontalContentAlignment="Center" ToolTip.Tip="Italic" />
+                                <CheckBox x:Name="SmoothTextBox" Content="Smooth edges" Foreground="White"
+                                          ToolTip.Tip="Off = sharp pixels (best for sprites and pixel fonts)" />
+                            </StackPanel>
+                            <TextBlock Text="Click on the image where the text should go and type. Enter = new line. Click outside the box to finish, Esc to cancel."
+                                       Foreground="#AAAAAA" FontSize="11" TextWrapping="Wrap" />
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <Button x:Name="GetFontsButton" Content="Get fonts…">
+                                    <Button.Flyout>
+                                        <MenuFlyout>
+                                            <MenuItem x:Name="LinkGoogleFonts" Header="Google Fonts – pixel fonts (free)" />
+                                            <MenuItem x:Name="LinkMichelangelus" Header="Microsoft – Michelangelus" />
+                                            <MenuItem x:Name="LinkDaFont" Header="DaFont – bitmap fonts (check licence)" />
+                                        </MenuFlyout>
+                                    </Button.Flyout>
+                                </Button>
+                                <Button x:Name="AddFontButton" Content="Add font file…"
+                                        ToolTip.Tip="Install a downloaded .ttf / .otf font for your Windows user" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
                     <!-- New document: choose size first, then press Create -->
                     <TextBlock Text="New Document" FontWeight="Bold" Foreground="White" />
                     <Grid ColumnDefinitions="50,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="6">
@@ -214,6 +302,12 @@
             <Grid HorizontalAlignment="Center" VerticalAlignment="Center" Margin="20">
                 <draw:CheckerCanvas />
                 <draw:DrawingSurface x:Name="Surface" />
+                <!-- Text box that appears on the paper when you write with the Text tool -->
+                <Canvas x:Name="OverlayCanvas">
+                    <TextBox x:Name="CanvasTextBox" IsVisible="False" AcceptsReturn="True"
+                             Background="Transparent" BorderBrush="#0E639C" BorderThickness="1"
+                             Padding="0" MinWidth="30" MinHeight="0" />
+                </Canvas>
             </Grid>
         </ScrollViewer>
     </DockPanel>

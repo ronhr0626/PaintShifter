@@ -46,6 +46,17 @@ public class UndoStack
         Trim();
     }
 
+    // Same as Push, but with pixels copied earlier (e.g. before a text preview started)
+    public void PushSnapshot(byte[] snapshot)
+    {
+        foreach (var r in _redo) _usedBytes -= r.Length;
+        _redo.Clear();
+
+        _undo.AddLast((byte[])snapshot.Clone());
+        _usedBytes += snapshot.Length;
+        Trim();
+    }
+
     public bool Undo(PixelDocument doc)
     {
         if (_undo.Count == 0) return false;

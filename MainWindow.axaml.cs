@@ -78,7 +78,25 @@ public partial class MainWindow : Window
     private int _activeCustomSlot = -1; // index in "My colors", -1 = not a custom box
     private int _activePresetSlot = -1; // index in the palette, -1 = not a palette box
 
-    private bool _applyingPreset; // stops the size boxes from switching the preset to "Custom" while we fill them
+    private bool _applyingPreset;
+
+    // Zoom steps used by the zoom tool and Ctrl + mouse wheel
+    private static readonly int[] ZoomSteps = { 1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64 };
+
+    // Middle mouse panning
+    private bool _panning;
+    private Point _panStart;
+    private Vector _panOffset;
+
+    // Text tool state
+    private readonly List<FontFamily?> _fontFamilies = new(); // same order as FontBox items (null = heading)
+    private int _textX, _textY; // where the text box sits, in image pixels
+
+    // Pixel fonts bundled with PaintShifter (SIL Open Font License, see Assets/Fonts/licenses)
+    private static readonly (string Name, int Step)[] PixelFonts =
+    {
+        ("Press Start 2P", 8), ("Silkscreen", 8), ("Pixelify Sans", 1), ("VT323", 1)
+    }; // stops the size boxes from switching the preset to "Custom" while we fill them
 
     // Total RAM in this machine, read from .NET
     private readonly double _ramGb =
@@ -117,6 +135,7 @@ public partial class MainWindow : Window
         SetColor(Colors.Black);
         SetupUndoMemory();
         SetupNewImagePresets();
+        SetupText();
         SetDocument(new PixelDocument(64, 64) { Dpi = SelectedDpi }, null);
         UpdateSaveFolderText();
 
@@ -135,6 +154,16 @@ public partial class MainWindow : Window
         EraserButton.Click += (_, _) => SetTool(ToolType.Eraser);
         FillButton.Click += (_, _) => SetTool(ToolType.Fill);
         PickerButton.Click += (_, _) => SetTool(ToolType.Picker);
+        LineButton.Click += (_, _) => SetTool(ToolType.Line);
+        RectButton.Click += (_, _) => SetTool(ToolType.Rectangle);
+        EllipseButton.Click += (_, _) => SetTool(ToolType.Ellipse);
+        TriangleButton.Click += (_, _) => SetTool(ToolType.Triangle);
+        TextButton.Click += (_, _) => SetTool(ToolType.Text);
+
+        // Outline / Fill for shapes
+        ShapeModeBox.SelectedIndex = 0;
+        ShapeModeBox.SelectionChanged += (_, _) =>
+            Surface.ShapeMode = ShapeModeBox.SelectedIndex == 1 ? ShapeMode.Fill : ShapeMode.Outline;
 
         // Picker tool sends the colour back here
         Surface.ColorPicked += SetColor;
@@ -163,16 +192,51 @@ public partial class MainWindow : Window
 
             Surface.Zoom = (int)ZoomSlider.Value;
             ZoomLabel.Text = $"Zoom: {Surface.Zoom}x";
+            StyleCanvasTextBox(); // the text box follows the zoom
         };
 
-        // Ctrl + mouse wheel = zoom in/out (like Photoshop and Paint). Without Ctrl the wheel scrolls.
+        // Ctrl + mouse wheel = zoom around the mouse pointer. Without Ctrl the wheel scrolls.
         CanvasScroller.AddHandler(PointerWheelChangedEvent, (_, e) =>
         {
             if (!e.KeyModifiers.HasFlag(KeyModifiers.Control)) return;
 
-            int step = e.Delta.Y > 0 ? 1 : -1;
-            ZoomSlider.Value = Math.Clamp(ZoomSlider.Value + step, ZoomSlider.Minimum, ZoomSlider.Maximum);
+            int next = NextZoomStep(Surface.Zoom, e.Delta.Y > 0 ? +1 : -1);
+            ZoomAround(next, e.GetPosition(Surface), e.GetPosition(CanvasScroller));
             e.Handled = true; // don't scroll at the same time
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+
+        // Zoom tool
+        ZoomToolButton.Click += (_, _) => SetTool(ToolType.Zoom);
+        Surface.ZoomClickRequested += (point, direction) =>
+            ZoomAround(NextZoomStep(Surface.Zoom, direction), point, Surface.TranslatePoint(point, CanvasScroller) ?? point);
+        Surface.ZoomRectRequested += ZoomToRect;
+        FitButton.Click += (_, _) => ZoomToFit();
+        ActualSizeButton.Click += (_, _) => ZoomAround(1, new Point(Surface.Bounds.Width / 2, Surface.Bounds.Height / 2),
+            new Point(CanvasScroller.Viewport.Width / 2, CanvasScroller.Viewport.Height / 2));
+
+        // Middle mouse button (press the wheel) + drag = move around the image
+        CanvasScroller.AddHandler(PointerPressedEvent, (_, e) =>
+        {
+            if (!e.GetCurrentPoint(CanvasScroller).Properties.IsMiddleButtonPressed) return;
+            _panning = true;
+            _panStart = e.GetPosition(CanvasScroller);
+            _panOffset = CanvasScroller.Offset;
+            e.Pointer.Capture(CanvasScroller);
+            e.Handled = true;
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        CanvasScroller.AddHandler(PointerMovedEvent, (_, e) =>
+        {
+            if (!_panning) return;
+            var delta = e.GetPosition(CanvasScroller) - _panStart;
+            CanvasScroller.Offset = new Vector(_panOffset.X - delta.X, _panOffset.Y - delta.Y);
+            e.Handled = true;
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        CanvasScroller.AddHandler(PointerReleasedEvent, (_, e) =>
+        {
+            if (!_panning) return;
+            _panning = false;
+            e.Pointer.Capture(null);
+            e.Handled = true;
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
 
         // Hex colour: type e.g. #FF8800 and press Enter
@@ -183,6 +247,62 @@ public partial class MainWindow : Window
         };
     }
 
+    // ---------- Zoom ----------
+
+    private static int NextZoomStep(int current, int direction)
+    {
+        if (direction > 0)
+        {
+            foreach (var z in ZoomSteps) if (z > current) return z;
+            return ZoomSteps[^1];
+        }
+        for (int i = ZoomSteps.Length - 1; i >= 0; i--) if (ZoomSteps[i] < current) return ZoomSteps[i];
+        return ZoomSteps[0];
+    }
+
+    // Changes zoom so that the image point under 'surfacePoint' stays at 'viewportPoint' in the window
+    private void ZoomAround(int newZoom, Point surfacePoint, Point viewportPoint)
+    {
+        newZoom = Math.Clamp(newZoom, 1, 64);
+        double imageX = surfacePoint.X / Surface.Zoom;
+        double imageY = surfacePoint.Y / Surface.Zoom;
+
+        ZoomSlider.Value = newZoom; // also sets Surface.Zoom and the label
+        CanvasScroller.UpdateLayout();
+
+        // Where is that image point now? Scroll so it lands under the mouse again
+        var now = Surface.TranslatePoint(new Point(imageX * newZoom, imageY * newZoom), CanvasScroller);
+        if (now is { } p)
+            CanvasScroller.Offset = new Vector(CanvasScroller.Offset.X + p.X - viewportPoint.X,
+                                               CanvasScroller.Offset.Y + p.Y - viewportPoint.Y);
+    }
+
+    // Zoom so the dragged box (in image pixels) fills the window, centred
+    private void ZoomToRect(Rect box)
+    {
+        var view = CanvasScroller.Viewport;
+        if (box.Width < 1 || box.Height < 1 || view.Width < 1) return;
+
+        int zoom = (int)Math.Floor(Math.Min((view.Width - 40) / box.Width, (view.Height - 40) / box.Height));
+        zoom = Math.Clamp(zoom, 1, 64);
+
+        var centre = new Point((box.X + box.Width / 2) * Surface.Zoom, (box.Y + box.Height / 2) * Surface.Zoom);
+        ZoomAround(zoom, centre, new Point(view.Width / 2, view.Height / 2));
+    }
+
+    // Whole image visible in the window
+    private void ZoomToFit()
+    {
+        var doc = Surface.Document;
+        var view = CanvasScroller.Viewport;
+        if (doc == null) return;
+
+        int zoom = view.Width > 1
+            ? (int)Math.Floor(Math.Min((view.Width - 40) / doc.Width, (view.Height - 40) / doc.Height))
+            : 640 / Math.Max(doc.Width, doc.Height); // window not shown yet
+        ZoomSlider.Value = Math.Clamp(zoom, 1, 64);
+    }
+
     // ---------- Document ----------
 
     // Puts a new image on the canvas and picks a zoom that fits the window
@@ -191,9 +311,8 @@ public partial class MainWindow : Window
         Surface.Document = doc; // also clears undo history
         GC.Collect(); // free memory from the previous image right away
 
-        int fitZoom = Math.Clamp(640 / Math.Max(doc.Width, doc.Height), 1, 32);
-        ZoomSlider.Value = fitZoom;
-        Surface.Zoom = fitZoom;
+        ZoomToFit();
+        Surface.Zoom = (int)ZoomSlider.Value;
 
         _currentFile = file;
         SetDirty(false);
@@ -261,6 +380,181 @@ public partial class MainWindow : Window
     {
         if (_applyingPreset) return;
         SizePresetBox.SelectedIndex = SizePresets.Length - 1; // "Custom"
+    }
+
+    // ---------- Text tool ----------
+
+    private void SetupText()
+    {
+        // Font list: bundled pixel fonts, then Microsoft's newest fonts if installed, then every Windows font
+        void Heading(string title)
+        {
+            FontBox.Items.Add(new ComboBoxItem { Content = title, IsEnabled = false, FontWeight = FontWeight.Bold });
+            _fontFamilies.Add(null);
+        }
+        void AddFont(string name, FontFamily family)
+        {
+            FontBox.Items.Add(new ComboBoxItem { Content = name });
+            _fontFamilies.Add(family);
+        }
+
+        Heading("── Pixel fonts ──");
+        foreach (var (name, _) in PixelFonts)
+            AddFont(name, new FontFamily($"avares://PaintShifter/Assets/Fonts#{name}"));
+
+        var systemNames = FontManager.Current.SystemFonts.Select(f => f.Name).Distinct().OrderBy(n => n).ToList();
+
+        var microsoft = new[] { "Aptos", "Michelangelus" }.Where(systemNames.Contains).ToList();
+        if (microsoft.Count > 0)
+        {
+            Heading("── Microsoft ──");
+            foreach (var name in microsoft) AddFont(name, new FontFamily(name));
+        }
+
+        Heading("── All fonts on this PC ──");
+        foreach (var name in systemNames.Except(microsoft)) AddFont(name, new FontFamily(name));
+
+        FontBox.SelectedIndex = 1; // Press Start 2P
+
+        // Every option change updates how the text box on the paper looks
+        FontBox.SelectionChanged += (_, _) => { SnapPixelFontSize(); StyleCanvasTextBox(); };
+        TextSizeBox.PropertyChanged += (_, e) => { if (e.Property == NumericUpDown.ValueProperty) StyleCanvasTextBox(); };
+        BoldButton.IsCheckedChanged += (_, _) => StyleCanvasTextBox();
+        ItalicButton.IsCheckedChanged += (_, _) => StyleCanvasTextBox();
+
+        // Click on the paper: finish the text that is there, or open a new text box at that spot
+        Surface.TextClicked += (x, y) =>
+        {
+            if (CanvasTextBox.IsVisible && !string.IsNullOrEmpty(CanvasTextBox.Text))
+            {
+                CommitCanvasText(); // clicking outside the box finishes it (like Paint)
+                return;
+            }
+
+            _textX = x;
+            _textY = y;
+            CanvasTextBox.Text = "";
+            CanvasTextBox.IsVisible = true;
+            StyleCanvasTextBox();
+            CanvasTextBox.Focus();
+        };
+
+        // X closes the text tool (keeps the text) and goes back to the pencil
+        CloseTextButton.Click += (_, _) => FinishText(keep: true);
+        CanvasTextBox.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape) { FinishText(keep: false); e.Handled = true; }
+            if (e.Key == Key.Enter && e.KeyModifiers.HasFlag(KeyModifiers.Control)) { FinishText(keep: true); e.Handled = true; }
+        };
+
+        // Links and font installing
+        LinkGoogleFonts.Click += (_, _) => FontInstaller.OpenLink("https://fonts.google.com/?query=pixel");
+        LinkMichelangelus.Click += (_, _) => FontInstaller.OpenLink(
+            "https://www.microsoft.com/en-us/download/details.aspx?id=108856");
+        LinkDaFont.Click += (_, _) => FontInstaller.OpenLink("https://www.dafont.com/bitmap.php");
+        AddFontButton.Click += async (_, _) => await AddFontFileAsync();
+    }
+
+    // Pixel fonts look sharp only at their own size steps (Press Start 2P: 8, 16, 24 ...)
+    private void SnapPixelFontSize()
+    {
+        int index = FontBox.SelectedIndex;
+        if (index < 1 || index > PixelFonts.Length) return;
+
+        int step = PixelFonts[index - 1].Step;
+        if (step <= 1) return;
+
+        int size = (int)(TextSizeBox.Value ?? 16);
+        TextSizeBox.Value = Math.Max(step, (int)Math.Round(size / (double)step) * step);
+        TextSizeBox.Increment = step;
+    }
+
+    private FontFamily? SelectedFontFamily =>
+        FontBox.SelectedIndex >= 0 ? _fontFamilies[FontBox.SelectedIndex] : null;
+
+    // Places the text box on the paper and makes it look like the final text (font, size x zoom, colour)
+    private void StyleCanvasTextBox()
+    {
+        if (!CanvasTextBox.IsVisible) return;
+        var family = SelectedFontFamily;
+        if (family == null) return;
+
+        int zoom = Surface.Zoom;
+        double size = (double)(TextSizeBox.Value ?? 16);
+        var color = Surface.PenColor.A == 0 ? Colors.Black : Surface.PenColor;
+
+        CanvasTextBox.FontFamily = family;
+        CanvasTextBox.FontSize = size * zoom;
+        CanvasTextBox.FontWeight = BoldButton.IsChecked == true ? FontWeight.Bold : FontWeight.Normal;
+        CanvasTextBox.FontStyle = ItalicButton.IsChecked == true ? FontStyle.Italic : FontStyle.Normal;
+        CanvasTextBox.Foreground = new SolidColorBrush(color);
+        CanvasTextBox.CaretBrush = new SolidColorBrush(color);
+        Canvas.SetLeft(CanvasTextBox, _textX * zoom - 1); // -1 for the box border
+        Canvas.SetTop(CanvasTextBox, _textY * zoom - 1);
+    }
+
+    // Turns the text in the box into pixels (one undo step) and hides the box
+    private void CommitCanvasText()
+    {
+        var text = CanvasTextBox.Text ?? "";
+        var family = SelectedFontFamily;
+
+        if (CanvasTextBox.IsVisible && text.Length > 0 && family != null)
+        {
+            double size = (double)(TextSizeBox.Value ?? 16);
+            bool bold = BoldButton.IsChecked == true;
+            bool italic = ItalicButton.IsChecked == true;
+            bool smooth = SmoothTextBox.IsChecked == true;
+            var color = Surface.PenColor;
+            int x = _textX, y = _textY;
+
+            Surface.BeginPreview();
+            Surface.UpdatePreview(doc => TextTool.Draw(doc, x, y, text, family, size, bold, italic, color, smooth));
+            Surface.CommitPreview();
+        }
+
+        CanvasTextBox.Text = "";
+        CanvasTextBox.IsVisible = false;
+    }
+
+    private void CancelCanvasText()
+    {
+        CanvasTextBox.Text = "";
+        CanvasTextBox.IsVisible = false;
+    }
+
+    // Keeps (or throws away) the text and closes the text tool by going back to the pencil
+    private void FinishText(bool keep)
+    {
+        if (keep) CommitCanvasText();
+        else CancelCanvasText();
+        SetTool(ToolType.Pencil);
+    }
+
+    private async Task AddFontFileAsync()
+    {
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Choose a font file to install",
+            AllowMultiple = false,
+            FileTypeFilter = new List<FilePickerFileType>
+            {
+                new("Fonts (.ttf, .otf)") { Patterns = new[] { "*.ttf", "*.otf" } }
+            }
+        });
+
+        var path = files.FirstOrDefault()?.TryGetLocalPath();
+        if (path == null) return;
+
+        try
+        {
+            FontInstaller.Install(path);
+            StatusText.Text = $"Installed {Path.GetFileName(path)}. Restart PaintShifter to see it in the font list.";
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = $"Could not install font: {ex.Message}";
+        }
     }
 
     // ---------- Open / save ----------
@@ -591,9 +885,10 @@ public partial class MainWindow : Window
         UseColorBar.Background = new SolidColorBrush(c);
         ColorPick.Color = c;
         HexBox.Text = c.A == 0 ? "Transparent" : ToHex(c);
+        StyleCanvasTextBox();
 
-        // Picking a colour switches back to a painting tool (keep Fill if it is active)
-        if (Surface.Tool != ToolType.Fill)
+        // Picking a colour switches from eraser / picker back to the pencil (other tools stay)
+        if (Surface.Tool is ToolType.Eraser or ToolType.Picker)
             SetTool(ToolType.Pencil);
 
         _settingColor = false;
@@ -738,11 +1033,21 @@ public partial class MainWindow : Window
 
     private void SetTool(ToolType tool)
     {
+        // Leaving the Text tool keeps the text that was being written
+        if (Surface.Tool == ToolType.Text && tool != ToolType.Text) CommitCanvasText();
+
         Surface.Tool = tool;
+        TextPanel.IsVisible = tool == ToolType.Text;
+        TextButton.IsChecked = tool == ToolType.Text;
+        ZoomToolButton.IsChecked = tool == ToolType.Zoom;
         PencilButton.IsChecked = tool == ToolType.Pencil;
         EraserButton.IsChecked = tool == ToolType.Eraser;
         FillButton.IsChecked = tool == ToolType.Fill;
         PickerButton.IsChecked = tool == ToolType.Picker;
+        LineButton.IsChecked = tool == ToolType.Line;
+        RectButton.IsChecked = tool == ToolType.Rectangle;
+        EllipseButton.IsChecked = tool == ToolType.Ellipse;
+        TriangleButton.IsChecked = tool == ToolType.Triangle;
     }
 
     // ---------- Keyboard shortcuts ----------
@@ -762,6 +1067,11 @@ public partial class MainWindow : Window
             switch (e.Key)
             {
                 case Key.Z: Surface.Undo(); break;
+                case Key.D0: case Key.NumPad0: ZoomToFit(); break;
+                case Key.D1: case Key.NumPad1:
+                    ZoomAround(1, new Point(Surface.Bounds.Width / 2, Surface.Bounds.Height / 2),
+                        new Point(CanvasScroller.Viewport.Width / 2, CanvasScroller.Viewport.Height / 2));
+                    break;
                 case Key.Y: Surface.Redo(); break;
                 case Key.N: NewDocument(); break;
                 case Key.O: await OpenAsync(); break;
@@ -775,5 +1085,11 @@ public partial class MainWindow : Window
         if (e.Key == Key.E) SetTool(ToolType.Eraser);
         if (e.Key == Key.G) SetTool(ToolType.Fill);
         if (e.Key == Key.I) SetTool(ToolType.Picker);
+        if (e.Key == Key.L) SetTool(ToolType.Line);
+        if (e.Key == Key.R) SetTool(ToolType.Rectangle);
+        if (e.Key == Key.O) SetTool(ToolType.Ellipse);
+        if (e.Key == Key.T) SetTool(ToolType.Triangle);
+        if (e.Key == Key.A) SetTool(ToolType.Text);
+        if (e.Key == Key.Z) SetTool(ToolType.Zoom);
     }
 }
