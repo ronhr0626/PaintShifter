@@ -1,4 +1,4 @@
-<Window xmlns="https://github.com/avaloniaui"
+<Window DragDrop.AllowDrop="True" xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:draw="using:PaintShifter.Drawing"
         x:Class="PaintShifter.MainWindow"
@@ -60,6 +60,8 @@
                             <Button x:Name="OpenButton" Classes="ribbon" Content="Open" ToolTip.Tip="Ctrl+O" />
                             <Button x:Name="SaveButton" Classes="ribbon" Content="Save" ToolTip.Tip="Ctrl+S" />
                             <Button x:Name="SaveAsButton" Classes="ribbon" Content="Save As" ToolTip.Tip="Ctrl+Shift+S" />
+                            <Button x:Name="BatchButton" Classes="ribbon" Content="Batch…"
+                                    ToolTip.Tip="Convert many images at once (e.g. a folder of PSD to PNG)" />
                         </StackPanel>
                     </DockPanel>
                     <Border Classes="separator" />
@@ -67,7 +69,7 @@
                     <!-- Tools -->
                     <DockPanel>
                         <TextBlock DockPanel.Dock="Bottom" Classes="caption" Text="Tools" />
-                        <Grid ColumnDefinitions="Auto,Auto" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="10">
+                        <Grid ColumnDefinitions="Auto,Auto" RowDefinitions="Auto,Auto,Auto,Auto,Auto" ColumnSpacing="10">
                             <RadioButton Grid.Row="0" Grid.Column="0" x:Name="PencilButton" Content="Pencil (B)"
                                          GroupName="Tool" IsChecked="True" />
                             <RadioButton Grid.Row="0" Grid.Column="1" x:Name="FillButton" Content="Fill (G)"
@@ -81,7 +83,10 @@
                             <RadioButton Grid.Row="2" Grid.Column="1" x:Name="ZoomToolButton" Content="Zoom (Z)"
                                          GroupName="Tool"
                                          ToolTip.Tip="Drag a box to zoom into it. Click = zoom in, right-click = zoom out" />
-                            <StackPanel Grid.Row="3" Grid.ColumnSpan="2" Orientation="Horizontal" Spacing="4"
+                            <RadioButton Grid.Row="3" Grid.Column="0" x:Name="SelectButton" Content="Select (S)"
+                                         GroupName="Tool"
+                                         ToolTip.Tip="Drag a box to select. Drag inside it to move. Ctrl+C / Ctrl+X / Ctrl+V, Delete, Ctrl+A" />
+                            <StackPanel Grid.Row="4" Grid.ColumnSpan="2" Orientation="Horizontal" Spacing="4"
                                         Margin="0,4,0,0">
                                 <Button x:Name="UndoButton" Classes="ribbon" Content="Undo" ToolTip.Tip="Ctrl+Z" />
                                 <Button x:Name="RedoButton" Classes="ribbon" Content="Redo" ToolTip.Tip="Ctrl+Y" />
@@ -112,6 +117,26 @@
                     </DockPanel>
                     <Border Classes="separator" />
 
+                    <!-- Image: rotate, flip, resize, crop (all can be undone) -->
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Bottom" Classes="caption" Text="Image" />
+                        <Grid ColumnDefinitions="Auto,Auto" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="4" RowSpacing="4">
+                            <Button Grid.Row="0" Grid.Column="0" x:Name="RotateLeftButton" Classes="ribbon" Content="⟲ Rotate"
+                                    ToolTip.Tip="Rotate 90° left" />
+                            <Button Grid.Row="0" Grid.Column="1" x:Name="RotateRightButton" Classes="ribbon" Content="Rotate ⟳"
+                                    ToolTip.Tip="Rotate 90° right" />
+                            <Button Grid.Row="1" Grid.Column="0" x:Name="FlipHButton" Classes="ribbon" Content="Flip ↔"
+                                    ToolTip.Tip="Mirror left-right" />
+                            <Button Grid.Row="1" Grid.Column="1" x:Name="FlipVButton" Classes="ribbon" Content="Flip ↕"
+                                    ToolTip.Tip="Mirror top-bottom" />
+                            <Button Grid.Row="2" Grid.Column="0" x:Name="ResizeButton" Classes="ribbon" Content="Resize…"
+                                    ToolTip.Tip="Change the image size (pixels or percent)" />
+                            <Button Grid.Row="2" Grid.Column="1" x:Name="CropButton" Classes="ribbon" Content="Crop"
+                                    ToolTip.Tip="Cut the image down to the selection" />
+                        </Grid>
+                    </DockPanel>
+                    <Border Classes="separator" />
+
                     <!-- Brush and zoom -->
                     <DockPanel>
                         <TextBlock DockPanel.Dock="Bottom" Classes="caption" Text="Brush" />
@@ -128,6 +153,8 @@
                             </DockPanel>
                             <Slider x:Name="ZoomSlider" Minimum="1" Maximum="64" Value="8"
                                     TickFrequency="1" IsSnapToTickEnabled="True" Margin="0,-10,0,-10" />
+                            <CheckBox x:Name="GridBox" Content="Pixel grid" Foreground="White"
+                                      ToolTip.Tip="Lines between pixels (shown from zoom 4x)" />
                         </StackPanel>
                     </DockPanel>
                     <Border Classes="separator" />
@@ -201,6 +228,12 @@
                     </DockPanel>
                 </StackPanel>
             </ScrollViewer>
+        </Border>
+
+        <!-- ===================== Status bar ===================== -->
+        <Border DockPanel.Dock="Bottom" Background="#1E1E1E" BorderBrush="#3C3C3C" BorderThickness="0,1,0,0"
+                Padding="10,3">
+            <TextBlock x:Name="StatusBarText" Foreground="#BBBBBB" FontSize="12" Text="" />
         </Border>
 
         <!-- ===================== Left panel: new document + settings ===================== -->

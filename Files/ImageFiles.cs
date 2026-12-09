@@ -62,7 +62,7 @@ public static class ImageFiles
         return ToDocument(image);
     }
 
-    private static PixelDocument ToDocument(MagickImage image)
+    internal static PixelDocument ToDocument(MagickImage image)
     {
         image.Depth = 8;
         if (!image.HasAlpha) image.Alpha(AlphaAction.Opaque); // make sure we always get 4 channels
@@ -130,7 +130,7 @@ public static class ImageFiles
         await psd.WriteAsync(stream, MagickFormat.Psd);
     }
 
-    private static MagickImage FromDocument(PixelDocument doc)
+    internal static MagickImage FromDocument(PixelDocument doc)
     {
         var settings = new MagickReadSettings
         {
@@ -144,5 +144,26 @@ public static class ImageFiles
         // Store DPI in the file so printers / Word / Photoshop know the physical size (e.g. A4)
         image.Density = new Density(doc.Dpi, doc.Dpi, DensityUnit.PixelsPerInch);
         return image;
+    }
+
+    // ---------- Helpers for resize and the clipboard ----------
+
+    // Smooth resize (good for photos). For sprites use ImageOps.ResizeSharp instead
+    public static PixelDocument ResizeSmooth(PixelDocument doc, int width, int height)
+    {
+        using var image = FromDocument(doc);
+        image.FilterType = FilterType.Lanczos;
+        image.Resize(new MagickGeometry((uint)width, (uint)height) { IgnoreAspectRatio = true });
+        var result = ToDocument(image);
+        result.Dpi = doc.Dpi;
+        return result;
+    }
+
+    // PNG bytes of a document (used to put pixels on the Windows clipboard)
+    public static async Task<byte[]> ToPngBytesAsync(PixelDocument doc)
+    {
+        using var ms = new MemoryStream();
+        await SaveAsync(doc, ms, SaveFormats[0]);
+        return ms.ToArray();
     }
 }

@@ -12,7 +12,8 @@ public enum ToolType
     Ellipse,
     Triangle,
     Text,
-    Zoom
+    Zoom,
+    Select
 }
 
 // How shapes are drawn (like Paint's Outline / Fill menus)

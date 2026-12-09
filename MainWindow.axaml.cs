@@ -7,8 +7,10 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using PaintShifter.Dialogs;
 using PaintShifter.Drawing;
 using PaintShifter.Files;
 using PaintShifter.Tools;
@@ -88,6 +90,11 @@ public partial class MainWindow : Window
     private Point _panStart;
     private Vector _panOffset;
 
+    // Copy / paste inside PaintShifter (the Windows clipboard is used too)
+    private PixelDocument? _clipboardPiece;
+    private bool _closeConfirmed;
+    private int _hoverX = -1, _hoverY = -1;
+
     // Text tool state
     private readonly List<FontFamily?> _fontFamilies = new(); // same order as FontBox items (null = heading)
     private int _textX, _textY; // where the text box sits, in image pixels
@@ -136,11 +143,12 @@ public partial class MainWindow : Window
         SetupUndoMemory();
         SetupNewImagePresets();
         SetupText();
+        SetupImageAndSelection();
         SetDocument(new PixelDocument(64, 64) { Dpi = SelectedDpi }, null);
         UpdateSaveFolderText();
 
         // File buttons
-        NewButton.Click += (_, _) => NewDocument();
+        NewButton.Click += async (_, _) => await NewDocumentAsync();
         OpenButton.Click += async (_, _) => await OpenAsync();
         SaveButton.Click += async (_, _) => await SaveAsync();
         SaveAsButton.Click += async (_, _) => await SaveAsAsync();
@@ -193,6 +201,7 @@ public partial class MainWindow : Window
             Surface.Zoom = (int)ZoomSlider.Value;
             ZoomLabel.Text = $"Zoom: {Surface.Zoom}x";
             StyleCanvasTextBox(); // the text box follows the zoom
+            UpdateStatusBar();
         };
 
         // Ctrl + mouse wheel = zoom around the mouse pointer. Without Ctrl the wheel scrolls.
@@ -313,15 +322,18 @@ public partial class MainWindow : Window
 
         ZoomToFit();
         Surface.Zoom = (int)ZoomSlider.Value;
+        ZoomLabel.Text = $"Zoom: {Surface.Zoom}x";
 
         _currentFile = file;
         SetDirty(false);
         ApplyUndoPreset(); // step counts depend on image size
         StatusText.Text = $"{doc.Width} × {doc.Height} px · {doc.Dpi} DPI";
+        UpdateStatusBar();
     }
 
-    private void NewDocument()
+    private async Task NewDocumentAsync()
     {
+        if (!await ConfirmDiscardAsync()) return;
         int w = (int)(NewWidthBox.Value ?? 64);
         int h = (int)(NewHeightBox.Value ?? 64);
         SetDocument(new PixelDocument(w, h) { Dpi = SelectedDpi }, null);
@@ -572,6 +584,8 @@ public partial class MainWindow : Window
 
     private async Task OpenAsync()
     {
+        if (!await ConfirmDiscardAsync()) return;
+
         var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
             Title = "Open image",
@@ -584,16 +598,20 @@ public partial class MainWindow : Window
             }
         });
 
-        var file = files.FirstOrDefault();
-        if (file == null) return;
+        var path = files.FirstOrDefault()?.TryGetLocalPath();
+        if (path != null) await OpenPathAsync(path);
+    }
 
+    // Opens an image file from disk (used by Open and by drag & drop)
+    private async Task OpenPathAsync(string path)
+    {
         try
         {
             StatusText.Text = "Opening…";
-            await using var stream = await file.OpenReadAsync();
-            var doc = await ImageFiles.LoadAsync(stream, file.Name);
+            PixelDocument doc;
+            await using (var stream = File.OpenRead(path))
+                doc = await ImageFiles.LoadAsync(stream, path);
 
-            var path = file.TryGetLocalPath();
             SetDocument(doc, path);
             RememberFolder(path);
         }
@@ -604,19 +622,14 @@ public partial class MainWindow : Window
     }
 
     // Ctrl+S: save to the current file, or ask for a name the first time
-    private async Task SaveAsync()
+    private async Task<bool> SaveAsync()
     {
-        if (_currentFile == null)
-        {
-            await SaveAsAsync();
-            return;
-        }
-
-        await SaveToPathAsync(_currentFile);
+        if (_currentFile == null) return await SaveAsAsync();
+        return await SaveToPathAsync(_currentFile);
     }
 
     // Ctrl+Shift+S: always ask for name, folder and format
-    private async Task SaveAsAsync()
+    private async Task<bool> SaveAsAsync()
     {
         var types = ImageFiles.SaveFormats
             .Select(f => new FilePickerFileType(f.Name) { Patterns = f.Extensions.Select(e => "*." + e).ToList() })
@@ -637,18 +650,19 @@ public partial class MainWindow : Window
         });
 
         var path = file?.TryGetLocalPath();
-        if (path == null) return;
+        if (path == null) return false;
 
         // If the user typed no extension, use PNG
         if (string.IsNullOrEmpty(Path.GetExtension(path))) path += ".png";
 
-        await SaveToPathAsync(path);
+        return await SaveToPathAsync(path);
     }
 
-    private async Task SaveToPathAsync(string path)
+    private async Task<bool> SaveToPathAsync(string path)
     {
+        Surface.DropFloating(); // a pasted piece that is still floating becomes part of the image
         var doc = Surface.Document;
-        if (doc == null) return;
+        if (doc == null) return false;
 
         try
         {
@@ -665,11 +679,206 @@ public partial class MainWindow : Window
             StatusText.Text = format.SupportsAlpha
                 ? $"Saved {Path.GetFileName(path)}"
                 : $"Saved {Path.GetFileName(path)} (no transparency in {format.Name}, white background used)";
+            return true;
         }
         catch (Exception ex)
         {
             StatusText.Text = $"Could not save: {ex.Message}";
+            return false;
         }
+    }
+
+    // "Save changes?" before something replaces the image. Returns false if the user cancelled
+    private async Task<bool> ConfirmDiscardAsync()
+    {
+        if (!_dirty) return true;
+
+        var name = _currentFile != null ? Path.GetFileName(_currentFile) : "Untitled";
+        var choice = await new SaveChangesDialog(name).ShowDialog<SaveChoice?>(this);
+
+        return choice switch
+        {
+            SaveChoice.Save => await SaveAsync(),
+            SaveChoice.DontSave => true,
+            _ => false // Cancel or closed with X
+        };
+    }
+
+    // ---------- Image menu, selection, clipboard, drag & drop, status bar ----------
+
+    private void SetupImageAndSelection()
+    {
+        SelectButton.Click += (_, _) => SetTool(ToolType.Select);
+
+        RotateLeftButton.Click += (_, _) => TransformImage(ImageOps.RotateLeft);
+        RotateRightButton.Click += (_, _) => TransformImage(ImageOps.RotateRight);
+        FlipHButton.Click += (_, _) => TransformImage(ImageOps.FlipHorizontal);
+        FlipVButton.Click += (_, _) => TransformImage(ImageOps.FlipVertical);
+        ResizeButton.Click += async (_, _) => await ResizeImageAsync();
+        CropButton.Click += (_, _) => CropToSelection();
+        BatchButton.Click += async (_, _) =>
+            await new BatchWindow(_settings.StartFolder).ShowDialog(this);
+
+        GridBox.IsCheckedChanged += (_, _) => Surface.ShowGrid = GridBox.IsChecked == true;
+
+        // Status bar follows the mouse, the selection and the image size
+        Surface.PixelHovered += (x, y) => { _hoverX = x; _hoverY = y; UpdateStatusBar(); };
+        Surface.SelectionChanged += UpdateStatusBar;
+        Surface.DocumentResized += () =>
+        {
+            var doc = Surface.Document!;
+            StatusText.Text = $"{doc.Width} × {doc.Height} px · {doc.Dpi} DPI";
+            ApplyUndoPreset();
+            UpdateStatusBar();
+        };
+
+        // Drag an image file onto the window to open it
+        AddHandler(DragDrop.DragOverEvent, (_, e) =>
+        {
+            e.DragEffects = e.DataTransfer.TryGetFiles()?.Length > 0 ? DragDropEffects.Copy : DragDropEffects.None;
+        });
+        AddHandler(DragDrop.DropEvent, async (_, e) =>
+        {
+            var path = e.DataTransfer.TryGetFiles()?.FirstOrDefault()?.TryGetLocalPath();
+            if (path == null) return;
+            if (await ConfirmDiscardAsync()) await OpenPathAsync(path);
+        });
+
+        // Ask before closing when there are unsaved changes
+        Closing += async (_, e) =>
+        {
+            if (_closeConfirmed || !_dirty) return;
+            e.Cancel = true;
+            if (await ConfirmDiscardAsync())
+            {
+                _closeConfirmed = true;
+                Close();
+            }
+        };
+    }
+
+    private void UpdateStatusBar()
+    {
+        var doc = Surface.Document;
+        if (doc == null) return;
+
+        var parts = new List<string>();
+        if (_hoverX >= 0 && _hoverY >= 0 && _hoverX < doc.Width && _hoverY < doc.Height)
+            parts.Add($"x {_hoverX}, y {_hoverY}");
+        parts.Add($"{doc.Width} × {doc.Height} px");
+        parts.Add($"Zoom {Surface.Zoom}x");
+        if (Surface.Selection is { } sel)
+            parts.Add($"Selection {sel.Width} × {sel.Height} at {sel.X}, {sel.Y}");
+
+        StatusBarText.Text = string.Join("    |    ", parts);
+    }
+
+    // Rotate / flip the whole image as one undo step
+    private void TransformImage(Func<PixelDocument, PixelDocument> op)
+    {
+        Surface.DropFloating();
+        var doc = Surface.Document;
+        if (doc == null) return;
+        Surface.ReplaceDocument(op(doc));
+    }
+
+    private async Task ResizeImageAsync()
+    {
+        Surface.DropFloating();
+        var doc = Surface.Document;
+        if (doc == null) return;
+
+        var result = await new ResizeDialog(doc.Width, doc.Height).ShowDialog<ResizeResult?>(this);
+        if (result == null || (result.Width == doc.Width && result.Height == doc.Height)) return;
+
+        var resized = result.Smooth
+            ? ImageFiles.ResizeSmooth(doc, result.Width, result.Height)
+            : ImageOps.ResizeSharp(doc, result.Width, result.Height);
+        Surface.ReplaceDocument(resized);
+        ZoomToFit();
+    }
+
+    private void CropToSelection()
+    {
+        Surface.DropFloating();
+        var doc = Surface.Document;
+        if (doc == null || Surface.Selection is not { } sel)
+        {
+            StatusText.Text = "Select an area first (Select tool, S), then press Crop.";
+            return;
+        }
+
+        Surface.ReplaceDocument(ImageOps.Crop(doc, sel.X, sel.Y, sel.Width, sel.Height));
+        ZoomToFit();
+    }
+
+    // Ctrl+C: copy the selection (or the whole image if nothing is selected)
+    private async Task CopyAsync()
+    {
+        var piece = Surface.GetSelectedPixels() ?? (Surface.Document is { } d ? ImageOps.Crop(d, 0, 0, d.Width, d.Height) : null);
+        if (piece == null) return;
+
+        _clipboardPiece = piece;
+        try
+        {
+            // Also put it on the Windows clipboard so other programs can paste it
+            using var ms = new MemoryStream(await ImageFiles.ToPngBytesAsync(piece));
+            using var bitmap = new Avalonia.Media.Imaging.Bitmap(ms);
+            if (Clipboard != null) await Clipboard.SetBitmapAsync(bitmap);
+        }
+        catch
+        {
+            // The internal copy still works if Windows' clipboard is busy
+        }
+        StatusText.Text = $"Copied {piece.Width} × {piece.Height} px";
+    }
+
+    private async Task CutAsync()
+    {
+        if (Surface.Selection == null) return;
+        await CopyAsync();
+        Surface.DeleteSelection();
+    }
+
+    // Ctrl+V: paste from the Windows clipboard (e.g. a screenshot), or from PaintShifter's own copy
+    private async Task PasteAsync()
+    {
+        PixelDocument? piece = null;
+        try
+        {
+            if (Clipboard != null && await Clipboard.TryGetBitmapAsync() is { } bitmap)
+            {
+                using var ms = new MemoryStream();
+                bitmap.Save(ms, Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
+                ms.Position = 0;
+                piece = await ImageFiles.LoadAsync(ms, "clipboard.png");
+                bitmap.Dispose();
+            }
+        }
+        catch
+        {
+            // Clipboard had something we can't read: fall back to the internal copy
+        }
+
+        piece ??= _clipboardPiece;
+        if (piece == null)
+        {
+            StatusText.Text = "Nothing to paste.";
+            return;
+        }
+
+        // Paste at the top-left of what you can see (or at the selection)
+        int x = 0, y = 0;
+        if (Surface.Selection is { } sel) { x = sel.X; y = sel.Y; }
+        else if (CanvasScroller.TranslatePoint(new Point(0, 0), Surface) is { } p)
+        {
+            x = Math.Max(0, (int)(p.X / Surface.Zoom));
+            y = Math.Max(0, (int)(p.Y / Surface.Zoom));
+        }
+
+        SetTool(ToolType.Select);
+        Surface.Paste(piece, x, y);
+        StatusText.Text = $"Pasted {piece.Width} × {piece.Height} px – drag it to move, click outside to place it";
     }
 
     // ---------- Save folder setting ----------
@@ -1039,6 +1248,8 @@ public partial class MainWindow : Window
         Surface.Tool = tool;
         TextPanel.IsVisible = tool == ToolType.Text;
         TextButton.IsChecked = tool == ToolType.Text;
+        SelectButton.IsChecked = tool == ToolType.Select;
+        if (tool != ToolType.Select) Surface.ClearSelection(); // other tools: place a moved/pasted piece
         ZoomToolButton.IsChecked = tool == ToolType.Zoom;
         PencilButton.IsChecked = tool == ToolType.Pencil;
         EraserButton.IsChecked = tool == ToolType.Eraser;
@@ -1057,7 +1268,15 @@ public partial class MainWindow : Window
         base.OnKeyDown(e);
         if (e.Source is TextBox) return; // don't trigger while typing in a text field
 
-        if (e.Key == Key.Escape) { ChangeColorButton.IsChecked = false; return; }
+        if (e.Key == Key.Escape)
+        {
+            ChangeColorButton.IsChecked = false;
+            Surface.ClearSelection();
+            return;
+        }
+
+        if (e.Key == Key.Enter) { Surface.ClearSelection(); return; } // place a pasted / moved piece
+        if (e.Key == Key.Delete) { Surface.DeleteSelection(); return; }
 
         bool ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control);
         bool shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
@@ -1073,7 +1292,11 @@ public partial class MainWindow : Window
                         new Point(CanvasScroller.Viewport.Width / 2, CanvasScroller.Viewport.Height / 2));
                     break;
                 case Key.Y: Surface.Redo(); break;
-                case Key.N: NewDocument(); break;
+                case Key.N: await NewDocumentAsync(); break;
+                case Key.C: await CopyAsync(); break;
+                case Key.X: await CutAsync(); break;
+                case Key.V: await PasteAsync(); break;
+                case Key.A: SetTool(ToolType.Select); Surface.SelectAll(); break;
                 case Key.O: await OpenAsync(); break;
                 case Key.S when shift: await SaveAsAsync(); break;
                 case Key.S: await SaveAsync(); break;
@@ -1091,5 +1314,6 @@ public partial class MainWindow : Window
         if (e.Key == Key.T) SetTool(ToolType.Triangle);
         if (e.Key == Key.A) SetTool(ToolType.Text);
         if (e.Key == Key.Z) SetTool(ToolType.Zoom);
+        if (e.Key == Key.S) SetTool(ToolType.Select);
     }
 }
