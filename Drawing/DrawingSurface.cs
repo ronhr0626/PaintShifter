@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
@@ -18,7 +19,11 @@ public class DrawingSurface : Control, ICustomHitTest
 {
     private static readonly Color TransparentPixel = Color.FromArgb(0, 0, 0, 0);
 
-    private PixelDocument? _doc;
+    // The image with all its layers. Tools draw on the active layer (_doc)
+    private LayeredImage? _image;
+    private PixelDocument? _doc => _image?.Active.Pixels;
+    private byte[]? _composite; // merged layers (when more than one is visible)
+    private byte[]? _shown;     // the pixels on screen right now (used by the colour picker)
     private WriteableBitmap? _bitmap;
     private int _zoom = 8;
 
@@ -52,6 +57,8 @@ public class DrawingSurface : Control, ICustomHitTest
     public event Action? DocumentChanged;                   // pixels changed (title gets a *)
     public event Action? DocumentResized;                   // image size changed (rotate / crop / resize / undo)
     public event Action? SelectionChanged;                  // selection made, moved or removed
+    public event Action? LayersChanged;                     // layers added, removed, moved, renamed, hidden…
+    public event Action<string>? Hint;                      // short message for the status line
 
     // ---------- Shapes and zoom box ----------
 
@@ -83,23 +90,24 @@ public class DrawingSurface : Control, ICustomHitTest
     private static readonly Cursor CrossCursor = new(StandardCursorType.Cross);
     private static readonly Cursor MoveCursor = new(StandardCursorType.SizeAll);
 
-    // ---------- Text preview ----------
+    // The active layer (tools, copy, selection work on this one)
+    public PixelDocument? Document => _doc;
 
-    private Snapshot? _previewBase;
-    public bool HasPreview => _previewBase != null;
-
-    public PixelDocument? Document
+    // The whole image. Setting it starts fresh (clears undo)
+    public LayeredImage? Image
     {
-        get => _doc;
+        get => _image;
         set
         {
-            _doc = value;
+            _image = value;
             _bitmap = null; // new size -> new bitmap
+            _composite = null;
             _previewBase = null;
             ClearSelectionState();
             History.Clear();
             UpdateSize();
             Refresh();
+            LayersChanged?.Invoke();
         }
     }
 
@@ -134,7 +142,22 @@ public class DrawingSurface : Control, ICustomHitTest
     // Copies the document pixels into the on-screen bitmap
     public void Refresh()
     {
-        if (_doc == null) return;
+        if (_image == null || _doc == null) return;
+
+        // Merge the visible layers (fast path when there is only one)
+        var pixels = _image.SingleVisiblePixels();
+        if (pixels == null)
+        {
+            if (_composite == null || _composite.Length != _doc.Pixels.Length)
+                _composite = new byte[_doc.Pixels.Length];
+            _image.CompositeInto(_composite);
+            pixels = _composite;
+        }
+        else
+        {
+            _composite = null;
+        }
+        _shown = pixels;
 
         _bitmap ??= new WriteableBitmap(
             new PixelSize(_doc.Width, _doc.Height),
@@ -146,7 +169,7 @@ public class DrawingSurface : Control, ICustomHitTest
         {
             int rowBytes = _doc.Width * 4;
             for (int y = 0; y < _doc.Height; y++)
-                Marshal.Copy(_doc.Pixels, y * rowBytes, fb.Address + y * fb.RowBytes, rowBytes);
+                Marshal.Copy(pixels, y * rowBytes, fb.Address + y * fb.RowBytes, rowBytes);
         }
 
         InvalidateVisual();
@@ -185,46 +208,96 @@ public class DrawingSurface : Control, ICustomHitTest
         context.DrawRectangle(null, new Pen(Brushes.White, 1, new DashStyle(new double[] { 4, 4 }, 0)), box);
     }
 
-    // ---------- Whole-document changes (rotate, crop, resize) ----------
+    // ---------- Snapshots for undo ----------
+
+    private LayerPixelsSnapshot TakeLayerPixels(Layer layer) =>
+        new(layer.Id, (byte[])layer.Pixels.Pixels.Clone());
+
+    private ImageSnapshot TakeImage()
+    {
+        var img = _image!;
+        return new ImageSnapshot(img.Width, img.Height, img.Dpi, img.ActiveIndex,
+            img.Layers.Select(l => new LayerState(l.Id, l.Name, l.Visible, l.Opacity, (byte[])l.Pixels.Pixels.Clone())).ToArray());
+    }
+
+    // Before drawing on the active layer
+    private void PushActivePixels() => History.PushSnapshot(TakeLayerPixels(_image!.Active));
+
+    // Before adding / removing / moving layers or changing the image size
+    private void PushWholeImage() => History.PushSnapshot(TakeImage());
+
+    // The current state of the same kind as 'snap' (so redo can come back)
+    private Snapshot CaptureLike(Snapshot snap)
+    {
+        switch (snap)
+        {
+            case LayerPixelsSnapshot p when _image!.Find(p.LayerId) is { } layer:
+                return TakeLayerPixels(layer);
+            case LayerPropsSnapshot p when _image!.Find(p.LayerId) is { } layer:
+                return new LayerPropsSnapshot(layer.Id, layer.Name, layer.Visible, layer.Opacity);
+            default:
+                return TakeImage();
+        }
+    }
+
+    private void ApplySnapshot(Snapshot snap)
+    {
+        if (_image == null) return;
+
+        switch (snap)
+        {
+            case LayerPixelsSnapshot p when _image.Find(p.LayerId) is { } layer:
+                Array.Copy(p.Pixels, layer.Pixels.Pixels, p.Pixels.Length);
+                break;
+
+            case LayerPropsSnapshot p when _image.Find(p.LayerId) is { } layer:
+                layer.Name = p.Name;
+                layer.Visible = p.Visible;
+                layer.Opacity = p.Opacity;
+                break;
+
+            case ImageSnapshot full:
+                var restored = new LayeredImage { ActiveIndex = full.ActiveIndex };
+                foreach (var l in full.Layers)
+                {
+                    var px = new PixelDocument(full.Width, full.Height) { Dpi = full.Dpi };
+                    Array.Copy(l.Pixels, px.Pixels, l.Pixels.Length);
+                    restored.Layers.Add(new Layer(px) { Id = l.Id, Name = l.Name, Visible = l.Visible, Opacity = l.Opacity });
+                }
+                SetImageKeepHistory(restored);
+                return;
+        }
+        Refresh();
+    }
+
+    // ---------- Whole-image changes (rotate, crop, resize, layers) ----------
 
     // Swaps in a new image (other size allowed) as one undo step
-    public void ReplaceDocument(PixelDocument newDoc)
+    public void ReplaceImage(LayeredImage newImage)
     {
-        if (_doc == null) return;
+        if (_image == null) return;
         DropFloating();
-        History.Push(_doc);
-        SetDocumentKeepHistory(newDoc);
+        PushWholeImage();
+        SetImageKeepHistory(newImage);
         Selection = null;
         SelectionChanged?.Invoke();
         DocumentChanged?.Invoke();
     }
 
-    private void SetDocumentKeepHistory(PixelDocument newDoc)
+    private void SetImageKeepHistory(LayeredImage newImage)
     {
-        bool resized = _doc == null || newDoc.Width != _doc.Width || newDoc.Height != _doc.Height;
-        _doc = newDoc;
-        _bitmap = null;
+        bool resized = _image == null || newImage.Width != _image.Width || newImage.Height != _image.Height;
+        _image = newImage;
+        _image.ActiveIndex = Math.Clamp(_image.ActiveIndex, 0, _image.Layers.Count - 1);
+        if (resized)
+        {
+            _bitmap = null;
+            _composite = null;
+        }
         UpdateSize();
         Refresh();
+        LayersChanged?.Invoke();
         if (resized) DocumentResized?.Invoke();
-    }
-
-    // Puts a snapshot from the undo history back on screen (size may differ)
-    private void ApplySnapshot(Snapshot snap)
-    {
-        if (_doc == null) return;
-
-        if (snap.Width == _doc.Width && snap.Height == _doc.Height)
-        {
-            Array.Copy(snap.Pixels, _doc.Pixels, snap.Pixels.Length);
-            Refresh();
-        }
-        else
-        {
-            var restored = new PixelDocument(snap.Width, snap.Height) { Dpi = _doc.Dpi };
-            Array.Copy(snap.Pixels, restored.Pixels, snap.Pixels.Length);
-            SetDocumentKeepHistory(restored);
-        }
     }
 
     // ---------- Undo / redo ----------
@@ -233,59 +306,220 @@ public class DrawingSurface : Control, ICustomHitTest
     {
         CancelPreview(); // a half-finished text preview is thrown away first
         DropFloating();
-        if (_doc == null) return;
+        if (_image == null) return;
 
-        var snap = History.Undo(_doc);
+        var snap = History.Undo(CaptureLike);
         if (snap == null) return;
         ApplySnapshot(snap);
         ClearSelection();
+        LayersChanged?.Invoke();
         DocumentChanged?.Invoke();
     }
 
     public void Redo()
     {
         DropFloating();
-        if (_doc == null) return;
+        if (_image == null) return;
 
-        var snap = History.Redo(_doc);
+        var snap = History.Redo(CaptureLike);
         if (snap == null) return;
         ApplySnapshot(snap);
         ClearSelection();
+        LayersChanged?.Invoke();
         DocumentChanged?.Invoke();
     }
 
-    // ---------- Text preview ----------
+    // ---------- Text preview (always on the layer it started on) ----------
+
+    private LayerPixelsSnapshot? _previewBase;
+    public bool HasPreview => _previewBase != null;
+
+    private PixelDocument? PreviewLayer => _previewBase != null ? _image?.Find(_previewBase.LayerId)?.Pixels : null;
 
     public void BeginPreview()
     {
-        if (_doc == null || _previewBase != null) return;
-        _previewBase = UndoStack.Take(_doc);
+        if (_image == null || _previewBase != null) return;
+        _previewBase = TakeLayerPixels(_image.Active);
     }
 
     // Puts back the original pixels and lets 'draw' paint the preview on top
     public void UpdatePreview(Action<PixelDocument> draw)
     {
-        if (_doc == null || _previewBase == null) return;
-        Array.Copy(_previewBase.Pixels, _doc.Pixels, _previewBase.Pixels.Length);
-        draw(_doc);
+        if (PreviewLayer is not { } layer) return;
+        Array.Copy(_previewBase!.Pixels, layer.Pixels, _previewBase.Pixels.Length);
+        draw(layer);
         Refresh();
     }
 
     // Keeps the preview as real pixels (one undo step)
     public void CommitPreview()
     {
-        if (_doc == null || _previewBase == null) return;
+        if (_previewBase == null) return;
         History.PushSnapshot(_previewBase);
         _previewBase = null;
         DocumentChanged?.Invoke();
+        LayersChanged?.Invoke(); // thumbnail
     }
 
     public void CancelPreview()
     {
-        if (_doc == null || _previewBase == null) return;
-        Array.Copy(_previewBase.Pixels, _doc.Pixels, _previewBase.Pixels.Length);
+        if (PreviewLayer is { } layer)
+        {
+            Array.Copy(_previewBase!.Pixels, layer.Pixels, _previewBase.Pixels.Length);
+            Refresh();
+        }
         _previewBase = null;
+    }
+
+    // ---------- Layers ----------
+
+    public void SetActiveLayer(int index)
+    {
+        if (_image == null || index < 0 || index >= _image.Layers.Count || index == _image.ActiveIndex) return;
+        CommitPreview();
+        DropFloating();
+        _image.ActiveIndex = index;
+        LayersChanged?.Invoke();
+    }
+
+    public void AddLayer()
+    {
+        if (_image == null) return;
+        CommitPreview();
+        DropFloating();
+        PushWholeImage();
+        var layer = new Layer(new PixelDocument(_image.Width, _image.Height) { Dpi = _image.Dpi }) { Name = _image.NextLayerName() };
+        _image.Layers.Insert(_image.ActiveIndex + 1, layer); // just above the active layer
+        _image.ActiveIndex++;
+        AfterLayerChange();
+    }
+
+    public void DuplicateLayer()
+    {
+        if (_image == null) return;
+        CommitPreview();
+        DropFloating();
+        PushWholeImage();
+        var copy = _image.Active.Clone(keepId: false);
+        copy.Name = _image.Active.Name + " copy";
+        _image.Layers.Insert(_image.ActiveIndex + 1, copy);
+        _image.ActiveIndex++;
+        AfterLayerChange();
+    }
+
+    public void DeleteLayer()
+    {
+        if (_image == null) return;
+        if (_image.Layers.Count == 1)
+        {
+            Hint?.Invoke("An image needs at least one layer.");
+            return;
+        }
+        CommitPreview();
+        DropFloating();
+        PushWholeImage();
+        _image.Layers.RemoveAt(_image.ActiveIndex);
+        _image.ActiveIndex = Math.Min(_image.ActiveIndex, _image.Layers.Count - 1);
+        AfterLayerChange();
+    }
+
+    // +1 = up (towards the top), -1 = down
+    public void MoveLayer(int delta)
+    {
+        if (_image == null) return;
+        int from = _image.ActiveIndex, to = from + delta;
+        if (to < 0 || to >= _image.Layers.Count) return;
+        CommitPreview();
+        DropFloating();
+        PushWholeImage();
+        (_image.Layers[from], _image.Layers[to]) = (_image.Layers[to], _image.Layers[from]);
+        _image.ActiveIndex = to;
+        AfterLayerChange();
+    }
+
+    // Merges the active layer into the one below it
+    public void MergeDown()
+    {
+        if (_image == null) return;
+        int i = _image.ActiveIndex;
+        if (i == 0)
+        {
+            Hint?.Invoke("There is no layer below to merge into.");
+            return;
+        }
+        CommitPreview();
+        DropFloating();
+        PushWholeImage();
+        var top = _image.Layers[i];
+        var below = _image.Layers[i - 1];
+        if (top.Visible) LayeredImage.BlendOver(below.Pixels.Pixels, top.Pixels.Pixels, top.Opacity);
+        _image.Layers.RemoveAt(i);
+        _image.ActiveIndex = i - 1;
+        AfterLayerChange();
+    }
+
+    // All visible layers become one layer
+    public void FlattenImage()
+    {
+        if (_image == null || _image.Layers.Count == 1) return;
+        CommitPreview();
+        DropFloating();
+        PushWholeImage();
+        var flat = _image.Flatten();
+        _image.Layers.Clear();
+        _image.Layers.Add(new Layer(flat) { Name = "Background" });
+        _image.ActiveIndex = 0;
+        AfterLayerChange();
+    }
+
+    public void SetLayerVisible(int index, bool visible)
+    {
+        if (_image == null || index < 0 || index >= _image.Layers.Count) return;
+        var layer = _image.Layers[index];
+        if (layer.Visible == visible) return;
+        DropFloating();
+        History.PushSnapshot(new LayerPropsSnapshot(layer.Id, layer.Name, layer.Visible, layer.Opacity));
+        layer.Visible = visible;
+        AfterLayerChange();
+    }
+
+    public void RenameLayer(int index, string name)
+    {
+        if (_image == null || index < 0 || index >= _image.Layers.Count) return;
+        var layer = _image.Layers[index];
+        name = name.Trim();
+        if (name.Length == 0 || name == layer.Name) return;
+        History.PushSnapshot(new LayerPropsSnapshot(layer.Id, layer.Name, layer.Visible, layer.Opacity));
+        layer.Name = name;
+        AfterLayerChange();
+    }
+
+    // Opacity changes while dragging the slider count as one undo step
+    private Guid _opacityLayer;
+    private DateTime _opacityTime;
+
+    public void SetLayerOpacity(double opacity)
+    {
+        if (_image == null) return;
+        var layer = _image.Active;
+        opacity = Math.Clamp(opacity, 0, 1);
+        if (Math.Abs(layer.Opacity - opacity) < 0.001) return;
+
+        if (_opacityLayer != layer.Id || DateTime.Now - _opacityTime > TimeSpan.FromSeconds(1.5))
+            History.PushSnapshot(new LayerPropsSnapshot(layer.Id, layer.Name, layer.Visible, layer.Opacity));
+        _opacityLayer = layer.Id;
+        _opacityTime = DateTime.Now;
+
+        layer.Opacity = opacity;
         Refresh();
+        DocumentChanged?.Invoke();
+    }
+
+    private void AfterLayerChange()
+    {
+        Refresh();
+        LayersChanged?.Invoke();
+        DocumentChanged?.Invoke();
     }
 
     // ---------- Selection: public actions ----------
@@ -331,7 +565,7 @@ public class DrawingSurface : Control, ICustomHitTest
         }
         else
         {
-            History.Push(_doc);
+            PushActivePixels();
             ImageOps.Clear(_doc, sel.X, sel.Y, sel.Width, sel.Height);
         }
 
@@ -347,7 +581,7 @@ public class DrawingSurface : Control, ICustomHitTest
         if (_doc == null) return;
         DropFloating();
 
-        History.Push(_doc);
+        PushActivePixels();
         _floatBase = (byte[])_doc.Pixels.Clone();
         _floating = piece;
         _floatX = x;
@@ -395,7 +629,7 @@ public class DrawingSurface : Control, ICustomHitTest
     {
         if (_doc == null || Selection is not { } sel || _floating != null) return;
 
-        History.Push(_doc);
+        PushActivePixels();
         _floating = ImageOps.Crop(_doc, sel.X, sel.Y, sel.Width, sel.Height);
         ImageOps.Clear(_doc, sel.X, sel.Y, sel.Width, sel.Height);
         _floatBase = (byte[])_doc.Pixels.Clone();
@@ -456,9 +690,10 @@ public class DrawingSurface : Control, ICustomHitTest
         // Picker: read the colour, change nothing
         if (left && Tool == ToolType.Picker)
         {
-            if (_doc.InBounds(x, y))
+            if (_doc.InBounds(x, y) && _shown != null)
             {
-                var picked = _doc.GetPixel(x, y);
+                int i = (y * _doc.Width + x) * 4; // what you see, all layers together
+                var picked = Color.FromArgb(_shown[i + 3], _shown[i], _shown[i + 1], _shown[i + 2]);
                 if (picked.A > 0) ColorPicked?.Invoke(picked); // ignore transparent pixels
             }
             return;
@@ -483,12 +718,24 @@ public class DrawingSurface : Control, ICustomHitTest
         // Text tool: tell the window where the text should go
         if (left && Tool == ToolType.Text)
         {
+            if (!_image!.Active.Visible)
+            {
+                Hint?.Invoke($"The layer \"{_image.Active.Name}\" is hidden – tick its box in Layers to write on it.");
+                return;
+            }
             TextClicked?.Invoke(x, y);
             return;
         }
 
-        // Everything below changes the image -> save a snapshot first
-        History.Push(_doc);
+        // Everything below changes the active layer
+        if (!_image!.Active.Visible)
+        {
+            Hint?.Invoke($"The layer \"{_image.Active.Name}\" is hidden – tick its box in Layers to draw on it.");
+            return;
+        }
+
+        // Save a snapshot first
+        PushActivePixels();
         DocumentChanged?.Invoke();
 
         // Shapes: remember where we started, draw the preview while dragging

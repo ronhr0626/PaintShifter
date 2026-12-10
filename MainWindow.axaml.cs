@@ -10,6 +10,7 @@ using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using PaintShifter.Controls;
 using PaintShifter.Dialogs;
 using PaintShifter.Drawing;
 using PaintShifter.Files;
@@ -144,7 +145,7 @@ public partial class MainWindow : Window
         SetupNewImagePresets();
         SetupText();
         SetupImageAndSelection();
-        SetDocument(new PixelDocument(64, 64) { Dpi = SelectedDpi }, null);
+        SetImage(LayeredImage.FromDocument(new PixelDocument(64, 64) { Dpi = SelectedDpi }), null);
         UpdateSaveFolderText();
 
         // File buttons
@@ -315,9 +316,10 @@ public partial class MainWindow : Window
     // ---------- Document ----------
 
     // Puts a new image on the canvas and picks a zoom that fits the window
-    private void SetDocument(PixelDocument doc, string? file)
+    private void SetImage(LayeredImage image, string? file)
     {
-        Surface.Document = doc; // also clears undo history
+        Surface.Image = image; // also clears undo history
+        var doc = image.Active.Pixels;
         GC.Collect(); // free memory from the previous image right away
 
         ZoomToFit();
@@ -336,7 +338,7 @@ public partial class MainWindow : Window
         if (!await ConfirmDiscardAsync()) return;
         int w = (int)(NewWidthBox.Value ?? 64);
         int h = (int)(NewHeightBox.Value ?? 64);
-        SetDocument(new PixelDocument(w, h) { Dpi = SelectedDpi }, null);
+        SetImage(LayeredImage.FromDocument(new PixelDocument(w, h) { Dpi = SelectedDpi }), null);
     }
 
     private void SetDirty(bool dirty)
@@ -608,12 +610,14 @@ public partial class MainWindow : Window
         try
         {
             StatusText.Text = "Opening…";
-            PixelDocument doc;
+            LayeredImage image;
             await using (var stream = File.OpenRead(path))
-                doc = await ImageFiles.LoadAsync(stream, path);
+                image = await ImageFiles.LoadLayeredAsync(stream, path);
 
-            SetDocument(doc, path);
+            SetImage(image, path);
             RememberFolder(path);
+            if (image.Layers.Count > 1)
+                StatusText.Text = $"{image.Width} × {image.Height} px · {image.Layers.Count} layers";
         }
         catch (Exception ex)
         {
@@ -661,8 +665,9 @@ public partial class MainWindow : Window
     private async Task<bool> SaveToPathAsync(string path)
     {
         Surface.DropFloating(); // a pasted piece that is still floating becomes part of the image
-        var doc = Surface.Document;
-        if (doc == null) return false;
+        Surface.CommitPreview();
+        var image = Surface.Image;
+        if (image == null) return false;
 
         try
         {
@@ -670,15 +675,17 @@ public partial class MainWindow : Window
             StatusText.Text = "Saving…";
 
             await using (var stream = File.Create(path))
-                await ImageFiles.SaveAsync(doc, stream, format);
+                await ImageFiles.SaveAsync(image, stream, format);
 
             _currentFile = path;
             SetDirty(false);
             RememberFolder(path);
 
-            StatusText.Text = format.SupportsAlpha
-                ? $"Saved {Path.GetFileName(path)}"
-                : $"Saved {Path.GetFileName(path)} (no transparency in {format.Name}, white background used)";
+            var note = "";
+            if (!format.SupportsAlpha) note = $" (no transparency in {format.Name}, white background used)";
+            if (image.Layers.Count > 1 && format.Format != ImageMagick.MagickFormat.Psd)
+                note += " – layers merged in this file. Save as PSD to keep the layers";
+            StatusText.Text = $"Saved {Path.GetFileName(path)}{note}";
             return true;
         }
         catch (Exception ex)
@@ -721,6 +728,21 @@ public partial class MainWindow : Window
             await new BatchWindow(_settings.StartFolder).ShowDialog(this);
 
         GridBox.IsCheckedChanged += (_, _) => Surface.ShowGrid = GridBox.IsChecked == true;
+
+        // Layers panel on the right
+        var layers = new LayersPanel(Surface);
+        LayersHost.Child = layers;
+        layers.CloseRequested += () => LayersBox.IsChecked = false;
+        LayersBox.IsChecked = _settings.LayersPanelOpen;
+        LayersHost.IsVisible = _settings.LayersPanelOpen;
+        LayersBox.IsCheckedChanged += (_, _) =>
+        {
+            LayersHost.IsVisible = LayersBox.IsChecked == true;
+            _settings.LayersPanelOpen = LayersHost.IsVisible;
+            _settings.Save();
+        };
+        Surface.LayersChanged += UpdateStatusBar;
+        Surface.Hint += message => StatusText.Text = message;
 
         // Status bar follows the mouse, the selection and the image size
         Surface.PixelHovered += (x, y) => { _hoverX = x; _hoverY = y; UpdateStatusBar(); };
@@ -768,6 +790,8 @@ public partial class MainWindow : Window
             parts.Add($"x {_hoverX}, y {_hoverY}");
         parts.Add($"{doc.Width} × {doc.Height} px");
         parts.Add($"Zoom {Surface.Zoom}x");
+        if (Surface.Image is { } img && img.Layers.Count > 1)
+            parts.Add($"Layer: {img.Active.Name} ({img.ActiveIndex + 1} of {img.Layers.Count})");
         if (Surface.Selection is { } sel)
             parts.Add($"Selection {sel.Width} × {sel.Height} at {sel.X}, {sel.Y}");
 
@@ -778,9 +802,9 @@ public partial class MainWindow : Window
     private void TransformImage(Func<PixelDocument, PixelDocument> op)
     {
         Surface.DropFloating();
-        var doc = Surface.Document;
-        if (doc == null) return;
-        Surface.ReplaceDocument(op(doc));
+        var image = Surface.Image;
+        if (image == null) return;
+        Surface.ReplaceImage(image.Map(op)); // every layer
     }
 
     // Size / Export: change size, convert to a screen or icon size, or export as a new file.
@@ -788,8 +812,10 @@ public partial class MainWindow : Window
     private async Task SizeOrExportAsync()
     {
         Surface.DropFloating();
-        var doc = Surface.Document;
-        if (doc == null) return;
+        Surface.CommitPreview();
+        var image = Surface.Image;
+        if (image == null) return;
+        var doc = image.Flatten(); // what you see, all layers together
 
         var sel = Surface.Selection;
         var source = sel is { } s
@@ -821,7 +847,13 @@ public partial class MainWindow : Window
         }
 
         if (converted == doc) return; // nothing changed
-        Surface.ReplaceDocument(converted);
+
+        // Apply: every layer gets the same crop and size change, so the layers are kept
+        Surface.ReplaceImage(image.Map(layer =>
+        {
+            var part = sel is { } c ? ImageOps.Crop(layer, c.X, c.Y, c.Width, c.Height) : layer;
+            return SizeConvert.ToSize(part, result.Width, result.Height, result.Mode, result.Smooth, result.WholeSteps);
+        }));
         ZoomToFit();
         StatusText.Text = $"Image is now {converted.Width} × {converted.Height} px";
     }
@@ -867,14 +899,14 @@ public partial class MainWindow : Window
     private void CropToSelection()
     {
         Surface.DropFloating();
-        var doc = Surface.Document;
-        if (doc == null || Surface.Selection is not { } sel)
+        var image = Surface.Image;
+        if (image == null || Surface.Selection is not { } sel)
         {
             StatusText.Text = "Select an area first (Select tool, S), then press Crop.";
             return;
         }
 
-        Surface.ReplaceDocument(ImageOps.Crop(doc, sel.X, sel.Y, sel.Width, sel.Height));
+        Surface.ReplaceImage(image.Map(layer => ImageOps.Crop(layer, sel.X, sel.Y, sel.Width, sel.Height)));
         ZoomToFit();
     }
 
@@ -1342,6 +1374,7 @@ public partial class MainWindow : Window
         }
 
         if (e.Key == Key.Enter) { Surface.ClearSelection(); return; } // place a pasted / moved piece
+        if (e.Key == Key.F7) { LayersBox.IsChecked = LayersBox.IsChecked != true; return; }
         if (e.Key == Key.Delete) { Surface.DeleteSelection(); return; }
 
         bool ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control);
@@ -1358,7 +1391,9 @@ public partial class MainWindow : Window
                         new Point(CanvasScroller.Viewport.Width / 2, CanvasScroller.Viewport.Height / 2));
                     break;
                 case Key.Y: Surface.Redo(); break;
+                case Key.N when shift: Surface.AddLayer(); break;
                 case Key.N: await NewDocumentAsync(); break;
+                case Key.J: Surface.DuplicateLayer(); break;
                 case Key.C: await CopyAsync(); break;
                 case Key.W: await SizeOrExportAsync(); break;
                 case Key.E: await SizeOrExportAsync(); break;

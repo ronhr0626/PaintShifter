@@ -155,6 +155,8 @@
                             </DockPanel>
                             <Slider x:Name="ZoomSlider" Minimum="1" Maximum="64" Value="8"
                                     TickFrequency="1" IsSnapToTickEnabled="True" Margin="0,-10,0,-10" />
+                            <CheckBox x:Name="LayersBox" Content="Layers (F7)" Foreground="White" IsChecked="True"
+                                      ToolTip.Tip="Show or hide the Layers panel on the right" />
                             <CheckBox x:Name="GridBox" Content="Pixel grid" Foreground="White"
                                       ToolTip.Tip="Lines between pixels (shown from zoom 4x)" />
                         </StackPanel>
@@ -239,6 +241,10 @@
         </Border>
 
         <!-- ===================== Left panel: new document + settings ===================== -->
+        <!-- ===================== Right panel: layers ===================== -->
+        <Border x:Name="LayersHost" DockPanel.Dock="Right" Width="250" Background="#1E1E1E"
+                BorderBrush="#3C3C3C" BorderThickness="1,0,0,0" />
+
         <Border DockPanel.Dock="Left" Width="230" Background="#1E1E1E">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
                 <StackPanel Spacing="10" Margin="10">

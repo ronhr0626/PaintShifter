@@ -25,6 +25,9 @@ public class AppSettings
     // Whether the "More colors" spectrum was open last time
     public bool MoreColorsOpen { get; set; }
 
+    // Whether the Layers panel on the right is shown
+    public bool LayersPanelOpen { get; set; } = true;
+
     // Selected undo memory preset (-1 = pick automatically from RAM)
     public int UndoPresetIndex { get; set; } = -1;
 

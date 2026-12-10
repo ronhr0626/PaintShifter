@@ -1,12 +1,34 @@
 using System;
 using System.Collections.Generic;
-using PaintShifter.Drawing;
+using System.Linq;
 
 namespace PaintShifter.History;
 
-// One saved state of the image. Width/height are stored too, so undo also works
-// after rotate, resize and crop (which change the image size)
-public record Snapshot(int Width, int Height, byte[] Pixels);
+// One saved step. Three kinds, so normal drawing only stores the layer that changed:
+//  - LayerPixelsSnapshot: the pixels of one layer (drawing, fill, text, paste…)
+//  - LayerPropsSnapshot:  name / visible / opacity of one layer (tiny)
+//  - ImageSnapshot:       all layers (add, delete, move, merge, rotate, resize, crop…)
+public abstract record Snapshot
+{
+    public abstract long Bytes { get; }
+}
+
+public sealed record LayerPixelsSnapshot(Guid LayerId, byte[] Pixels) : Snapshot
+{
+    public override long Bytes => Pixels.Length;
+}
+
+public sealed record LayerPropsSnapshot(Guid LayerId, string Name, bool Visible, double Opacity) : Snapshot
+{
+    public override long Bytes => 64;
+}
+
+public record LayerState(Guid Id, string Name, bool Visible, double Opacity, byte[] Pixels);
+
+public sealed record ImageSnapshot(int Width, int Height, int Dpi, int ActiveIndex, LayerState[] Layers) : Snapshot
+{
+    public override long Bytes => Layers.Sum(l => (long)l.Pixels.Length);
+}
 
 // Stores snapshots so Ctrl+Z / Ctrl+Y can step back and forward.
 // Limited by memory (MaxBytes), not by number of steps.
@@ -33,52 +55,44 @@ public class UndoStack
         }
     }
 
-    // How many steps fit for a document of this size
-    public long EstimateSteps(PixelDocument doc) => _maxBytes / Math.Max(1, doc.Pixels.Length);
-
-    public static Snapshot Take(PixelDocument doc) =>
-        new(doc.Width, doc.Height, (byte[])doc.Pixels.Clone());
-
-    // Call BEFORE changing the document
-    public void Push(PixelDocument doc) => PushSnapshot(Take(doc));
-
-    // Same as Push, but with a snapshot taken earlier (e.g. before a preview started)
+    // Call BEFORE changing the image
     public void PushSnapshot(Snapshot snapshot)
     {
         // A new change makes old redo steps invalid
-        foreach (var r in _redo) _usedBytes -= r.Pixels.Length;
+        foreach (var r in _redo) _usedBytes -= r.Bytes;
         _redo.Clear();
 
         _undo.AddLast(snapshot);
-        _usedBytes += snapshot.Pixels.Length;
+        _usedBytes += snapshot.Bytes;
         Trim();
     }
 
-    // Returns the state to go back to (the caller puts it on screen), or null if there is none
-    public Snapshot? Undo(PixelDocument current)
+    // Returns the step to go back to, or null if there is none.
+    // 'captureNow' saves the current state of the same kind, so Redo can come back here
+    public Snapshot? Undo(Func<Snapshot, Snapshot> captureNow)
     {
         if (_undo.Count == 0) return null;
 
-        var now = Take(current);
-        _redo.Push(now);
-        _usedBytes += now.Pixels.Length;
-
         var previous = _undo.Last!.Value;
         _undo.RemoveLast();
-        _usedBytes -= previous.Pixels.Length;
+        _usedBytes -= previous.Bytes;
+
+        var now = captureNow(previous);
+        _redo.Push(now);
+        _usedBytes += now.Bytes;
         return previous;
     }
 
-    public Snapshot? Redo(PixelDocument current)
+    public Snapshot? Redo(Func<Snapshot, Snapshot> captureNow)
     {
         if (_redo.Count == 0) return null;
 
-        var now = Take(current);
-        _undo.AddLast(now);
-        _usedBytes += now.Pixels.Length;
-
         var next = _redo.Pop();
-        _usedBytes -= next.Pixels.Length;
+        _usedBytes -= next.Bytes;
+
+        var now = captureNow(next);
+        _undo.AddLast(now);
+        _usedBytes += now.Bytes;
         return next;
     }
 
@@ -94,7 +108,7 @@ public class UndoStack
     {
         while (_usedBytes > _maxBytes && _undo.Count > 1)
         {
-            _usedBytes -= _undo.First!.Value.Pixels.Length;
+            _usedBytes -= _undo.First!.Value.Bytes;
             _undo.RemoveFirst();
         }
     }

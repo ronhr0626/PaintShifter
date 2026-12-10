@@ -62,6 +62,67 @@ public static class ImageFiles
         return ToDocument(image);
     }
 
+    // Reads an image with its layers. PSD files keep their layers, all other formats give one layer
+    public static async Task<LayeredImage> LoadLayeredAsync(Stream stream, string? fileName = null)
+    {
+        var settings = new MagickReadSettings();
+        var ext = Path.GetExtension(fileName ?? "").TrimStart('.').ToLowerInvariant();
+        if (ext == "tga") settings.Format = MagickFormat.Tga;
+
+        using var images = new MagickImageCollection();
+        await images.ReadAsync(stream, settings);
+        if (images.Count == 0)
+            throw new InvalidDataException("The file contains no images.");
+
+        PixelDocument composite;
+        using (var first = (MagickImage)images[0].Clone())
+            composite = ToDocument(first);
+
+        // In a PSD file images[0] is the merged picture and the rest are the layers (bottom first)
+        if (images[0].Format != MagickFormat.Psd || images.Count < 2)
+            return LayeredImage.FromDocument(composite);
+
+        var result = new LayeredImage();
+        for (int i = 1; i < images.Count; i++)
+        {
+            using var layerImage = (MagickImage)images[i].Clone();
+            var layer = ReadPsdLayer(layerImage, composite.Width, composite.Height, composite.Dpi, i);
+            if (layer != null) result.Layers.Add(layer);
+        }
+
+        if (result.Layers.Count == 0) return LayeredImage.FromDocument(composite);
+        result.ActiveIndex = result.Layers.Count - 1; // top layer, like Photoshop
+        return result;
+    }
+
+    private static Layer? ReadPsdLayer(MagickImage image, int width, int height, int dpi, int number)
+    {
+        if (image.Width == 0 || image.Height == 0) return null;
+
+        // Opacity 0..255. ImageMagick has already multiplied it into the alpha channel, so undo that
+        int opacity = int.TryParse(image.GetArtifact("psd:layer.opacity"), out var o) ? Math.Clamp(o, 0, 255) : 255;
+        bool visible = image.GetArtifact("psd:layer.visible") != "0" && image.Compose != CompositeOperator.No;
+
+        var piece = ToDocument(image);
+        if (opacity is > 0 and < 255)
+        {
+            var px = piece.Pixels;
+            for (int i = 3; i < px.Length; i += 4)
+                px[i] = (byte)Math.Min(255, (px[i] * 255 + opacity / 2) / opacity);
+        }
+
+        // Layers can be smaller than the canvas: place them at their position
+        var full = new PixelDocument(width, height) { Dpi = dpi };
+        ImageOps.Stamp(full, piece, (int)image.Page.X, (int)image.Page.Y);
+
+        return new Layer(full)
+        {
+            Name = string.IsNullOrWhiteSpace(image.Label) ? $"Layer {number}" : image.Label!,
+            Visible = visible,
+            Opacity = opacity / 255.0
+        };
+    }
+
     internal static PixelDocument ToDocument(MagickImage image)
     {
         image.Depth = 8;
@@ -115,18 +176,53 @@ public static class ImageFiles
         await image.WriteAsync(stream, format.Format);
     }
 
-    // PSD: first the flattened composite (for other programs), then one real layer for Photoshop
+    // Saves an image with layers. PSD keeps the layers, other formats get all visible layers merged
+    public static async Task SaveAsync(LayeredImage image, Stream stream, SaveFormat format)
+    {
+        if (format.Format != MagickFormat.Psd)
+        {
+            await SaveAsync(image.Flatten(), stream, format);
+            return;
+        }
+
+        using var psd = new MagickImageCollection();
+
+        // First the merged picture (programs without layer support show this one)
+        psd.Add(FromDocument(image.Flatten()));
+
+        // Then every layer, bottom first, with name, visibility and opacity
+        foreach (var layer in image.Layers)
+        {
+            var copy = Layer.CopyOfPixels(layer.Pixels);
+            int opacity = (int)Math.Round(layer.Opacity * 255);
+
+            // ImageMagick divides the alpha by the opacity when it writes, so multiply it in first
+            if (opacity < 255)
+            {
+                opacity = Math.Max(opacity, 1);
+                var px = copy.Pixels;
+                for (int i = 3; i < px.Length; i += 4)
+                    px[i] = (byte)((px[i] * opacity + 127) / 255);
+            }
+
+            var magick = FromDocument(copy);
+            magick.Label = layer.Name;
+            magick.SetArtifact("psd:layer.opacity", opacity.ToString());
+            if (!layer.Visible) magick.Compose = CompositeOperator.No; // marks the layer as hidden
+            psd.Add(magick);
+        }
+
+        await psd.WriteAsync(stream, MagickFormat.Psd);
+    }
+
+    // PSD with one layer (used when a plain picture is saved as PSD)
     private static async Task SavePsdAsync(MagickImage image, Stream stream)
     {
         using var psd = new MagickImageCollection();
-
-        var composite = image.Clone();
-        psd.Add(composite);
-
+        psd.Add(image.Clone());
         var layer = image.Clone();
-        layer.Label = "Layer 1";
+        layer.Label = "Background";
         psd.Add(layer);
-
         await psd.WriteAsync(stream, MagickFormat.Psd);
     }
 
