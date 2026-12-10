@@ -38,12 +38,18 @@ public record BatchOptions(
 // Converts many images at once (e.g. a folder of PSD files to PNG), optionally resizing them
 public static class BatchConverter
 {
+    // Name of the folder results go to by default (next to the originals)
+    public const string OutputFolderName = "converted";
+
     // All images in a folder that PaintShifter can open
     public static List<string> FindImages(string folder, bool includeSubfolders)
     {
         var option = includeSubfolders ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly;
         return Directory.EnumerateFiles(folder, "*.*", option)
             .Where(f => ImageFiles.OpenExtensions.Contains(Path.GetExtension(f).TrimStart('.').ToLowerInvariant()))
+            // Skip our own output folders, so results are not converted again
+            .Where(f => !Path.GetRelativePath(folder, f).Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                .SkipLast(1).Any(part => part.Equals(OutputFolderName, StringComparison.OrdinalIgnoreCase)))
             .OrderBy(f => f)
             .ToList();
     }
@@ -67,7 +73,7 @@ public static class BatchConverter
             try
             {
                 // A PDF gives one picture per page, other files one picture
-                var pictures = new List<(PixelDocument Doc, string Relative)>();
+                var pictures = new List<(PixelDocument Doc, string Relative, string Display)>();
                 if (Path.GetExtension(file).Equals(".pdf", StringComparison.OrdinalIgnoreCase))
                 {
                     var bytes = await File.ReadAllBytesAsync(file, cancel);
@@ -77,16 +83,16 @@ public static class BatchConverter
                         var page = PdfFiles.RenderPage(bytes, p, options.PdfDpi, transparent: false);
                         var name = count == 1 ? relative : Path.Combine(Path.GetDirectoryName(relative) ?? "",
                             $"{Path.GetFileNameWithoutExtension(relative)}_page{p + 1}{Path.GetExtension(relative)}");
-                        pictures.Add((page, name));
+                        pictures.Add((page, name, count == 1 ? relative : $"{relative}, page {p + 1}"));
                     }
                 }
                 else
                 {
                     await using var input = File.OpenRead(file);
-                    pictures.Add((await ImageFiles.LoadAsync(input, file), relative));
+                    pictures.Add((await ImageFiles.LoadAsync(input, file), relative, relative));
                 }
 
-                foreach (var (picture, rel) in pictures)
+                foreach (var (picture, rel, display) in pictures)
                 {
                     var doc = Resize(picture, options);
 
@@ -94,7 +100,7 @@ public static class BatchConverter
                     {
                         combined.Add(doc);
                         converted++;
-                        log.Report($"Added page: {rel} ({doc.Width}×{doc.Height})");
+                        log.Report($"Added page: {display} ({doc.Width}×{doc.Height})");
                         continue;
                     }
 
@@ -102,7 +108,7 @@ public static class BatchConverter
                     if (File.Exists(target) && !options.Overwrite)
                     {
                         skipped++;
-                        log.Report($"Skipped (already exists): {rel}");
+                        log.Report($"Skipped (already exists): {display}");
                         continue;
                     }
 
@@ -111,7 +117,7 @@ public static class BatchConverter
                         await ImageFiles.SaveAsync(doc, output, options.Format);
 
                     converted++;
-                    log.Report($"OK: {rel} → {Path.GetFileName(target)} ({doc.Width}×{doc.Height})");
+                    log.Report($"OK: {display} → {Path.GetFileName(target)} ({doc.Width}×{doc.Height})");
                 }
             }
             catch (OperationCanceledException)

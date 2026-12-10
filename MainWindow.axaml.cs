@@ -154,6 +154,13 @@ public partial class MainWindow : Window
         // All actions (buttons + keyboard) come from the command registry
         BuildCommands();
 
+        // Started with a file ("PaintShifter hero.psd" or "Open with"): open it once the window is shown
+        if (App.StartupFile is { } startupFile)
+        {
+            App.StartupFile = null;
+            Opened += async (_, _) => await OpenPathAsync(startupFile);
+        }
+
         // Settings buttons
         ChangeFolderButton.Click += async (_, _) => await ChangeSaveFolderAsync();
         OpenFolderButton.Click += (_, _) => OpenInExplorer(_settings.SaveFolder);

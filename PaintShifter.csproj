@@ -23,4 +23,19 @@
     <!-- Pixel fonts (SIL Open Font License) bundled inside the program -->
     <AvaloniaResource Include="Assets\**" />
   </ItemGroup>
+  <!-- Terminal helper next to PaintShifter.exe: "PaintShifterCli convert …" waits and shows the output -->
+  <ItemGroup>
+    <None Include="PaintShifterCli.cmd" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- Ready-made app (dotnet publish): no debug files (.pdb), they are only needed while developing -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+  <Target Name="RemovePdbFilesAfterPublish" AfterTargets="Publish">
+    <ItemGroup>
+      <PdbFilesToRemove Include="$(PublishDir)*.pdb" />
+    </ItemGroup>
+    <Delete Files="@(PdbFilesToRemove)" />
+  </Target>
 </Project>

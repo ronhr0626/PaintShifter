@@ -165,7 +165,7 @@ public class BatchWindow : Window
         _sourceRoot = path;
         _files = BatchConverter.FindImages(path, _subfolders.IsChecked == true);
         _sourceText.Text = $"{_files.Count} images in {path}";
-        SetOutput(Path.Combine(path, "converted"));
+        SetOutput(Path.Combine(path, BatchConverter.OutputFolderName));
     }
 
     private async Task ChooseFilesAsync(string startFolder)
@@ -186,7 +186,7 @@ public class BatchWindow : Window
 
         _sourceRoot = Path.GetDirectoryName(_files[0])!;
         _sourceText.Text = $"{_files.Count} files chosen";
-        SetOutput(Path.Combine(_sourceRoot, "converted"));
+        SetOutput(Path.Combine(_sourceRoot, BatchConverter.OutputFolderName));
     }
 
     private async Task ChooseOutputAsync()
