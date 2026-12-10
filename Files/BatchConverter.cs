@@ -12,7 +12,9 @@ public enum BatchResize
 {
     None,
     Percent,
-    FitInside
+    FitInside,   // max width × height, only makes images smaller
+    ExactSize,   // exact width × height (screen, icon…) with Fit / Fill / Stretch
+    PixelScale   // ×2, ×3… with sharp pixels
 }
 
 // Everything the batch converter needs to know
@@ -26,7 +28,10 @@ public record BatchOptions(
     int MaxWidth,
     int MaxHeight,
     bool SmoothResize,
-    bool Overwrite);
+    bool Overwrite,
+    FitMode Mode = FitMode.Fit,
+    bool WholeSteps = true,
+    int ScaleFactor = 2);
 
 // Converts many images at once (e.g. a folder of PSD files to PNG), optionally resizing them
 public static class BatchConverter
@@ -111,6 +116,12 @@ public static class BatchConverter
                 w = Math.Max(1, (int)Math.Round(doc.Width * scale));
                 h = Math.Max(1, (int)Math.Round(doc.Height * scale));
                 break;
+
+            case BatchResize.ExactSize:
+                return SizeConvert.ToSize(doc, o.MaxWidth, o.MaxHeight, o.Mode, o.SmoothResize, o.WholeSteps);
+
+            case BatchResize.PixelScale:
+                return ImageOps.ResizeSharp(doc, doc.Width * o.ScaleFactor, doc.Height * o.ScaleFactor);
 
             default:
                 return doc;

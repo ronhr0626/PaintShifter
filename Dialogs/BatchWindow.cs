@@ -21,16 +21,20 @@ public class BatchWindow : Window
     private readonly ComboBox _format = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly TextBlock _outputText = new() { Foreground = Brushes.Gray, TextWrapping = TextWrapping.Wrap };
     private readonly ComboBox _resize = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
-    private readonly NumericUpDown _percent = new() { Minimum = 1, Maximum = 1000, Value = 50, FormatString = "0", Width = 110 };
-    private readonly NumericUpDown _maxW = new() { Minimum = 1, Maximum = 16384, Value = 256, FormatString = "0", Width = 110 };
-    private readonly NumericUpDown _maxH = new() { Minimum = 1, Maximum = 16384, Value = 256, FormatString = "0", Width = 110 };
+    private readonly NumericUpDown _percent = new() { Minimum = 1, Maximum = 1000, Value = 50, FormatString = "0", Width = 140 };
+    private readonly NumericUpDown _maxW = new() { Minimum = 1, Maximum = 16384, Value = 256, FormatString = "0", Width = 140 };
+    private readonly NumericUpDown _maxH = new() { Minimum = 1, Maximum = 16384, Value = 256, FormatString = "0", Width = 140 };
     private readonly CheckBox _smooth = new() { Content = "Smooth resize (photos)", IsChecked = false };
     private readonly CheckBox _overwrite = new() { Content = "Overwrite existing files", IsChecked = false };
     private readonly Button _convert = new() { Content = "Convert", MinWidth = 110, HorizontalContentAlignment = HorizontalAlignment.Center };
     private readonly Button _stop = new() { Content = "Stop", MinWidth = 90, HorizontalContentAlignment = HorizontalAlignment.Center, IsEnabled = false };
     private readonly ProgressBar _progress = new() { Minimum = 0, Maximum = 100, Height = 8 };
     private readonly TextBox _log = new() { IsReadOnly = true, AcceptsReturn = true, Height = 160, FontSize = 12, TextWrapping = TextWrapping.NoWrap };
-    private readonly StackPanel _percentRow, _fitRow;
+    private readonly ComboBox _preset = new() { HorizontalAlignment = HorizontalAlignment.Stretch, MaxDropDownHeight = 400 };
+    private readonly ComboBox _mode = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly CheckBox _wholeSteps = new() { Content = "Whole steps only (crisp sprites)", IsChecked = true };
+    private readonly NumericUpDown _factor = new() { Minimum = 2, Maximum = 16, Value = 2, FormatString = "0", Width = 140 };
+    private readonly StackPanel _percentRow, _fitRow, _exactPanel, _factorRow;
 
     private List<string> _files = new();
     private string _sourceRoot = "";
@@ -50,19 +54,46 @@ public class BatchWindow : Window
 
         _resize.Items.Add("Keep size");
         _resize.Items.Add("Scale by percent");
-        _resize.Items.Add("Fit inside (max width × height)");
+        _resize.Items.Add("Max size (only makes big images smaller)");
+        _resize.Items.Add("Exact size (screen, phone, icon…)");
+        _resize.Items.Add("Pixel scale ×2, ×3… (sprites)");
         _resize.SelectedIndex = 0;
+
+        // Exact size: preset or own width × height, and how to fit a different shape
+        _preset.Items.Add("Own size (width × height below)");
+        foreach (var p in SizeConvert.Presets) _preset.Items.Add(p.ToString());
+        _preset.SelectedIndex = 0;
+        _preset.SelectionChanged += (_, _) =>
+        {
+            if (_preset.SelectedIndex <= 0) return;
+            var p = SizeConvert.Presets[_preset.SelectedIndex - 1];
+            _maxW.Value = p.Width;
+            _maxH.Value = p.Height;
+        };
+        _mode.Items.Add("Fit – whole image, transparent edges");
+        _mode.Items.Add("Fill – fill everything, cut the edges");
+        _mode.Items.Add("Stretch – exact size, may look squeezed");
+        _mode.SelectedIndex = 0;
+        _mode.SelectionChanged += (_, _) => _wholeSteps.IsVisible = _mode.SelectedIndex != 2 && _smooth.IsChecked != true;
+        _smooth.IsCheckedChanged += (_, _) => _wholeSteps.IsVisible = _mode.SelectedIndex != 2 && _smooth.IsChecked != true;
 
         _percentRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, IsVisible = false,
             Children = { _percent, new TextBlock { Text = "%", VerticalAlignment = VerticalAlignment.Center } } };
         _fitRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, IsVisible = false,
             Children = { _maxW, new TextBlock { Text = "×", VerticalAlignment = VerticalAlignment.Center }, _maxH,
                          new TextBlock { Text = "px", VerticalAlignment = VerticalAlignment.Center } } };
+        _exactPanel = new StackPanel { Spacing = 6, IsVisible = false, Children = { _preset, _mode, _wholeSteps } };
+        _factorRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, IsVisible = false,
+            Children = { new TextBlock { Text = "×", VerticalAlignment = VerticalAlignment.Center }, _factor } };
+
         _resize.SelectionChanged += (_, _) =>
         {
-            _percentRow.IsVisible = _resize.SelectedIndex == 1;
-            _fitRow.IsVisible = _resize.SelectedIndex == 2;
-            _smooth.IsVisible = _resize.SelectedIndex != 0;
+            int i = _resize.SelectedIndex;
+            _percentRow.IsVisible = i == 1;
+            _fitRow.IsVisible = i == 2 || i == 3;
+            _exactPanel.IsVisible = i == 3;
+            _factorRow.IsVisible = i == 4;
+            _smooth.IsVisible = i is 1 or 2 or 3; // pixel scale is always sharp
         };
         _smooth.IsVisible = false;
 
@@ -97,7 +128,7 @@ public class BatchWindow : Window
                 _format,
 
                 Heading("3. Size"),
-                _resize, _percentRow, _fitRow, _smooth,
+                _resize, _exactPanel, _percentRow, _fitRow, _factorRow, _smooth,
 
                 Heading("4. Save in"),
                 new DockPanel { Children = { chooseOutput, _outputText } },
@@ -180,7 +211,8 @@ public class BatchWindow : Window
             ImageFiles.SaveFormats[_format.SelectedIndex],
             (BatchResize)_resize.SelectedIndex,
             (int)(_percent.Value ?? 100), (int)(_maxW.Value ?? 256), (int)(_maxH.Value ?? 256),
-            _smooth.IsChecked == true, _overwrite.IsChecked == true);
+            _smooth.IsChecked == true, _overwrite.IsChecked == true,
+            (FitMode)_mode.SelectedIndex, _wholeSteps.IsChecked == true, (int)(_factor.Value ?? 2));
 
         _log.Text = "";
         _progress.Value = 0;

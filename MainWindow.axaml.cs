@@ -714,7 +714,8 @@ public partial class MainWindow : Window
         RotateRightButton.Click += (_, _) => TransformImage(ImageOps.RotateRight);
         FlipHButton.Click += (_, _) => TransformImage(ImageOps.FlipHorizontal);
         FlipVButton.Click += (_, _) => TransformImage(ImageOps.FlipVertical);
-        ResizeButton.Click += async (_, _) => await ResizeImageAsync();
+        ResizeButton.Click += async (_, _) => await SizeOrExportAsync();
+        ExportButton.Click += async (_, _) => await SizeOrExportAsync();
         CropButton.Click += (_, _) => CropToSelection();
         BatchButton.Click += async (_, _) =>
             await new BatchWindow(_settings.StartFolder).ShowDialog(this);
@@ -782,20 +783,85 @@ public partial class MainWindow : Window
         Surface.ReplaceDocument(op(doc));
     }
 
-    private async Task ResizeImageAsync()
+    // Size / Export: change size, convert to a screen or icon size, or export as a new file.
+    // Uses the selection if something is selected, otherwise the whole image.
+    private async Task SizeOrExportAsync()
     {
         Surface.DropFloating();
         var doc = Surface.Document;
         if (doc == null) return;
 
-        var result = await new ResizeDialog(doc.Width, doc.Height).ShowDialog<ResizeResult?>(this);
-        if (result == null || (result.Width == doc.Width && result.Height == doc.Height)) return;
+        var sel = Surface.Selection;
+        var source = sel is { } s
+            ? ImageOps.Crop(doc, s.X, s.Y, s.Width, s.Height)
+            : doc;
+        var sourceText = sel is { } r
+            ? $"Source: selection {r.Width} × {r.Height} px (at {r.X}, {r.Y})"
+            : $"Source: whole image {doc.Width} × {doc.Height} px";
 
-        var resized = result.Smooth
-            ? ImageFiles.ResizeSmooth(doc, result.Width, result.Height)
-            : ImageOps.ResizeSharp(doc, result.Width, result.Height);
-        Surface.ReplaceDocument(resized);
+        var result = await new SizeDialog(source.Width, source.Height, sourceText, sel != null)
+            .ShowDialog<SizeResult?>(this);
+        if (result == null) return;
+
+        var converted = SizeConvert.ToSize(source, result.Width, result.Height, result.Mode, result.Smooth, result.WholeSteps);
+
+        if (result.Action == SizeAction.Export)
+        {
+            if (!await ExportAsync(converted)) return; // cancelled or failed
+            if (converted == doc) return;           // same size: nothing to change on screen
+
+            // Ask if the image on screen should get the new size too
+            bool change = await new QuestionDialog(
+                    $"Exported {converted.Width} × {converted.Height} px.",
+                    $"Do you also want to change the image on the screen to {converted.Width} × {converted.Height}? " +
+                    "You can undo it with Ctrl+Z.",
+                    "Yes, change it too", "No, just save")
+                .ShowDialog<bool>(this);
+            if (!change) return;
+        }
+
+        if (converted == doc) return; // nothing changed
+        Surface.ReplaceDocument(converted);
         ZoomToFit();
+        StatusText.Text = $"Image is now {converted.Width} × {converted.Height} px";
+    }
+
+    // Saves a picture as a new file without touching the open image or its file name
+    private async Task<bool> ExportAsync(PixelDocument picture)
+    {
+        var types = ImageFiles.SaveFormats
+            .Select(f => new FilePickerFileType(f.Name) { Patterns = f.Extensions.Select(e => "*." + e).ToList() })
+            .ToList();
+
+        var baseName = _currentFile != null ? Path.GetFileNameWithoutExtension(_currentFile) : "sprite";
+        var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Export image",
+            SuggestedFileName = $"{baseName}_{picture.Width}x{picture.Height}",
+            DefaultExtension = "png",
+            ShowOverwritePrompt = true,
+            SuggestedStartLocation = await StartFolderAsync(),
+            FileTypeChoices = types
+        });
+
+        var path = file?.TryGetLocalPath();
+        if (path == null) return false;
+        if (string.IsNullOrEmpty(Path.GetExtension(path))) path += ".png";
+
+        try
+        {
+            var format = ImageFiles.FormatFromPath(path);
+            await using (var stream = File.Create(path))
+                await ImageFiles.SaveAsync(picture, stream, format);
+            RememberFolder(path);
+            StatusText.Text = $"Exported {Path.GetFileName(path)} ({picture.Width} × {picture.Height})";
+            return true;
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = $"Could not export: {ex.Message}";
+            return false;
+        }
     }
 
     private void CropToSelection()
@@ -1294,6 +1360,8 @@ public partial class MainWindow : Window
                 case Key.Y: Surface.Redo(); break;
                 case Key.N: await NewDocumentAsync(); break;
                 case Key.C: await CopyAsync(); break;
+                case Key.W: await SizeOrExportAsync(); break;
+                case Key.E: await SizeOrExportAsync(); break;
                 case Key.X: await CutAsync(); break;
                 case Key.V: await PasteAsync(); break;
                 case Key.A: SetTool(ToolType.Select); Surface.SelectAll(); break;

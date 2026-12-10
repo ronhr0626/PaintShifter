@@ -60,6 +60,8 @@
                             <Button x:Name="OpenButton" Classes="ribbon" Content="Open" ToolTip.Tip="Ctrl+O" />
                             <Button x:Name="SaveButton" Classes="ribbon" Content="Save" ToolTip.Tip="Ctrl+S" />
                             <Button x:Name="SaveAsButton" Classes="ribbon" Content="Save As" ToolTip.Tip="Ctrl+Shift+S" />
+                            <Button x:Name="ExportButton" Classes="ribbon" Content="Export…"
+                                    ToolTip.Tip="Save the image or the selection as a new file, in any size and format (Ctrl+E)" />
                             <Button x:Name="BatchButton" Classes="ribbon" Content="Batch…"
                                     ToolTip.Tip="Convert many images at once (e.g. a folder of PSD to PNG)" />
                         </StackPanel>
@@ -129,8 +131,8 @@
                                     ToolTip.Tip="Mirror left-right" />
                             <Button Grid.Row="1" Grid.Column="1" x:Name="FlipVButton" Classes="ribbon" Content="Flip ↕"
                                     ToolTip.Tip="Mirror top-bottom" />
-                            <Button Grid.Row="2" Grid.Column="0" x:Name="ResizeButton" Classes="ribbon" Content="Resize…"
-                                    ToolTip.Tip="Change the image size (pixels or percent)" />
+                            <Button Grid.Row="2" Grid.Column="0" x:Name="ResizeButton" Classes="ribbon" Content="Size…"
+                                    ToolTip.Tip="Change size or convert to a screen / icon size. Uses the selection if there is one (Ctrl+W)" />
                             <Button Grid.Row="2" Grid.Column="1" x:Name="CropButton" Classes="ribbon" Content="Crop"
                                     ToolTip.Tip="Cut the image down to the selection" />
                         </Grid>
