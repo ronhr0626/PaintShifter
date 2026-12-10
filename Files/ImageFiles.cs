@@ -22,13 +22,14 @@ public static class ImageFiles
         new("BMP image", new[] { "bmp" }, MagickFormat.Bmp, true),
         new("GIF image", new[] { "gif" }, MagickFormat.Gif, true),
         new("TGA image", new[] { "tga" }, MagickFormat.Tga, true),
-        new("TIFF image", new[] { "tif", "tiff" }, MagickFormat.Tiff, true)
+        new("TIFF image", new[] { "tif", "tiff" }, MagickFormat.Tiff, true),
+        new("PDF document", new[] { "pdf" }, MagickFormat.Pdf, true)
     };
 
     // Extensions we can open (everything we save + a few extras)
     public static readonly string[] OpenExtensions =
     {
-        "png", "psd", "jpg", "jpeg", "webp", "bmp", "gif", "tga", "tif", "tiff", "ico", "dds", "psb"
+        "png", "psd", "jpg", "jpeg", "webp", "bmp", "gif", "tga", "tif", "tiff", "ico", "dds", "psb", "pdf"
     };
 
     // Finds the save format from a file name, e.g. "player.psd" -> PSD. Falls back to PNG.
@@ -50,6 +51,14 @@ public static class ImageFiles
     {
         var settings = new MagickReadSettings();
         var ext = Path.GetExtension(fileName ?? "").TrimStart('.').ToLowerInvariant();
+
+        // PDF: first page at 150 DPI on white paper (Open shows a dialog with more choices)
+        if (ext == "pdf")
+        {
+            using var ms = new MemoryStream();
+            await stream.CopyToAsync(ms);
+            return PdfFiles.RenderPage(ms.ToArray(), 0, 150, transparent: false);
+        }
         if (ext == "tga") settings.Format = MagickFormat.Tga;
 
         using var images = new MagickImageCollection();
@@ -91,7 +100,9 @@ public static class ImageFiles
         }
 
         if (result.Layers.Count == 0) return LayeredImage.FromDocument(composite);
-        result.ActiveIndex = result.Layers.Count - 1; // top layer, like Photoshop
+        // Select the top visible layer (a hidden layer can't be drawn on)
+        result.ActiveIndex = result.Layers.FindLastIndex(l => l.Visible);
+        if (result.ActiveIndex < 0) result.ActiveIndex = result.Layers.Count - 1;
         return result;
     }
 
@@ -170,6 +181,13 @@ public static class ImageFiles
             image.Alpha(AlphaAction.Remove);
         }
 
+        if (format.Format == MagickFormat.Pdf)
+        {
+            // One page; the DPI decides the paper size (e.g. 2480 × 3508 px at 300 DPI = A4)
+            await image.WriteAsync(stream, MagickFormat.Pdf);
+            return;
+        }
+
         if (format.Format == MagickFormat.WebP)
             image.Settings.SetDefine(MagickFormat.WebP, "lossless", "true"); // keep pixel art sharp
 
@@ -213,6 +231,14 @@ public static class ImageFiles
         }
 
         await psd.WriteAsync(stream, MagickFormat.Psd);
+    }
+
+    // Many pictures in one PDF, one page each (used by Batch "combine into one PDF")
+    public static async Task SavePdfPagesAsync(IEnumerable<PixelDocument> pages, Stream stream)
+    {
+        using var pdf = new MagickImageCollection();
+        foreach (var page in pages) pdf.Add(FromDocument(page));
+        await pdf.WriteAsync(stream, MagickFormat.Pdf);
     }
 
     // PSD with one layer (used when a plain picture is saved as PSD)

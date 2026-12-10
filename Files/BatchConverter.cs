@@ -31,7 +31,9 @@ public record BatchOptions(
     bool Overwrite,
     FitMode Mode = FitMode.Fit,
     bool WholeSteps = true,
-    int ScaleFactor = 2);
+    int ScaleFactor = 2,
+    bool CombinePdf = false,   // all pictures as pages in one PDF
+    int PdfDpi = 150);         // resolution for PDF pages that are read
 
 // Converts many images at once (e.g. a folder of PSD files to PNG), optionally resizing them
 public static class BatchConverter
@@ -51,6 +53,7 @@ public static class BatchConverter
     {
         int converted = 0, skipped = 0, failed = 0;
         Directory.CreateDirectory(options.OutputFolder);
+        var combined = new List<PixelDocument>(); // pages for "combine into one PDF"
 
         for (int i = 0; i < options.Files.Count; i++)
         {
@@ -60,32 +63,60 @@ public static class BatchConverter
             // Keep the same sub-folder structure in the output folder
             var relative = Path.GetRelativePath(options.SourceRoot, file);
             if (relative.StartsWith("..")) relative = Path.GetFileName(file);
-            var target = Path.Combine(options.OutputFolder,
-                Path.ChangeExtension(relative, options.Format.Extensions[0]));
 
             try
             {
-                if (File.Exists(target) && !options.Overwrite)
+                // A PDF gives one picture per page, other files one picture
+                var pictures = new List<(PixelDocument Doc, string Relative)>();
+                if (Path.GetExtension(file).Equals(".pdf", StringComparison.OrdinalIgnoreCase))
                 {
-                    skipped++;
-                    log.Report($"Skipped (already exists): {relative}");
+                    var bytes = await File.ReadAllBytesAsync(file, cancel);
+                    int count = PdfFiles.GetPages(bytes).Count;
+                    for (int p = 0; p < count; p++)
+                    {
+                        var page = PdfFiles.RenderPage(bytes, p, options.PdfDpi, transparent: false);
+                        var name = count == 1 ? relative : Path.Combine(Path.GetDirectoryName(relative) ?? "",
+                            $"{Path.GetFileNameWithoutExtension(relative)}_page{p + 1}{Path.GetExtension(relative)}");
+                        pictures.Add((page, name));
+                    }
                 }
                 else
                 {
+                    await using var input = File.OpenRead(file);
+                    pictures.Add((await ImageFiles.LoadAsync(input, file), relative));
+                }
+
+                foreach (var (picture, rel) in pictures)
+                {
+                    var doc = Resize(picture, options);
+
+                    if (options.CombinePdf)
+                    {
+                        combined.Add(doc);
+                        converted++;
+                        log.Report($"Added page: {rel} ({doc.Width}×{doc.Height})");
+                        continue;
+                    }
+
+                    var target = Path.Combine(options.OutputFolder, Path.ChangeExtension(rel, options.Format.Extensions[0]));
+                    if (File.Exists(target) && !options.Overwrite)
+                    {
+                        skipped++;
+                        log.Report($"Skipped (already exists): {rel}");
+                        continue;
+                    }
+
                     Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-
-                    PixelDocument doc;
-                    await using (var input = File.OpenRead(file))
-                        doc = await ImageFiles.LoadAsync(input, file);
-
-                    doc = Resize(doc, options);
-
                     await using (var output = File.Create(target))
                         await ImageFiles.SaveAsync(doc, output, options.Format);
 
                     converted++;
-                    log.Report($"OK: {relative} → {Path.GetFileName(target)} ({doc.Width}×{doc.Height})");
+                    log.Report($"OK: {rel} → {Path.GetFileName(target)} ({doc.Width}×{doc.Height})");
                 }
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
             }
             catch (Exception ex)
             {
@@ -94,6 +125,18 @@ public static class BatchConverter
             }
 
             progress.Report((i + 1) * 100.0 / options.Files.Count);
+        }
+
+        // Combine: write all collected pages into one PDF
+        if (options.CombinePdf && combined.Count > 0)
+        {
+            var target = Path.Combine(options.OutputFolder, "combined.pdf");
+            for (int n = 2; File.Exists(target) && !options.Overwrite; n++)
+                target = Path.Combine(options.OutputFolder, $"combined ({n}).pdf");
+
+            await using var output = File.Create(target);
+            await ImageFiles.SavePdfPagesAsync(combined, output);
+            log.Report($"Saved {combined.Count} pages in {Path.GetFileName(target)}");
         }
 
         return (converted, skipped, failed);

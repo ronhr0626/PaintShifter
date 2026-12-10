@@ -3,7 +3,7 @@
         xmlns:draw="using:PaintShifter.Drawing"
         x:Class="PaintShifter.MainWindow"
         Title="PaintShifter"
-        Width="1300" Height="850"
+        Width="1300" Height="850" WindowState="Maximized" MinWidth="900" MinHeight="600"
         RequestedThemeVariant="Dark">
 
     <Window.Styles>

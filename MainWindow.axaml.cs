@@ -94,6 +94,8 @@ public partial class MainWindow : Window
     // Copy / paste inside PaintShifter (the Windows clipboard is used too)
     private PixelDocument? _clipboardPiece;
     private bool _closeConfirmed;
+    private string? _suggestedName; // file name to suggest when the image has no file yet (e.g. a PDF page)
+    private string _sourceInfo = "New image – not saved yet"; // first part of the status bar: which file / type
     private int _hoverX = -1, _hoverY = -1;
 
     // Text tool state
@@ -318,6 +320,8 @@ public partial class MainWindow : Window
     // Puts a new image on the canvas and picks a zoom that fits the window
     private void SetImage(LayeredImage image, string? file)
     {
+        if (file != null) _suggestedName = null;
+        _sourceInfo = file != null ? FileInfoText(file) : "New image – not saved yet";
         Surface.Image = image; // also clears undo history
         var doc = image.Active.Pixels;
         GC.Collect(); // free memory from the previous image right away
@@ -338,6 +342,7 @@ public partial class MainWindow : Window
         if (!await ConfirmDiscardAsync()) return;
         int w = (int)(NewWidthBox.Value ?? 64);
         int h = (int)(NewHeightBox.Value ?? 64);
+        _suggestedName = null;
         SetImage(LayeredImage.FromDocument(new PixelDocument(w, h) { Dpi = SelectedDpi }), null);
     }
 
@@ -607,6 +612,12 @@ public partial class MainWindow : Window
     // Opens an image file from disk (used by Open and by drag & drop)
     private async Task OpenPathAsync(string path)
     {
+        if (Path.GetExtension(path).Equals(".pdf", StringComparison.OrdinalIgnoreCase))
+        {
+            await OpenPdfAsync(path);
+            return;
+        }
+
         try
         {
             StatusText.Text = "Opening…";
@@ -622,6 +633,78 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             StatusText.Text = $"Could not open: {ex.Message}";
+        }
+    }
+
+    // PDF: choose page and resolution, then the page becomes a picture you can draw on
+    private async Task OpenPdfAsync(string path)
+    {
+        try
+        {
+            StatusText.Text = "Reading PDF…";
+            var bytes = await File.ReadAllBytesAsync(path);
+            var pages = await Task.Run(() => PdfFiles.GetPages(bytes));
+            if (pages.Count == 0)
+            {
+                StatusText.Text = "The PDF has no pages.";
+                return;
+            }
+
+            var choice = await new PdfImportDialog(Path.GetFileName(path), bytes, pages).ShowDialog<PdfImportResult?>(this);
+            if (choice == null)
+            {
+                StatusText.Text = "";
+                return;
+            }
+
+            StatusText.Text = "Rendering PDF…";
+            LayeredImage image;
+            if (choice.AllPagesAsLayers)
+            {
+                // Every page on its own layer, on a canvas as big as the biggest page
+                var docs = await Task.Run(() =>
+                {
+                    var list = new List<PixelDocument>();
+                    for (int i = 0; i < pages.Count; i++)
+                        list.Add(PdfFiles.RenderPage(bytes, i, choice.Dpi, choice.Transparent));
+                    return list;
+                });
+                int w = docs.Max(d => d.Width), h = docs.Max(d => d.Height);
+                image = new LayeredImage();
+                for (int i = 0; i < docs.Count; i++)
+                {
+                    var full = new PixelDocument(w, h) { Dpi = choice.Dpi };
+                    ImageOps.Stamp(full, docs[i], 0, 0);
+                    image.Layers.Add(new Layer(full) { Name = $"Page {i + 1}", Visible = i == 0 });
+                }
+                image.ActiveIndex = 0;
+                _suggestedName = Path.GetFileNameWithoutExtension(path);
+            }
+            else
+            {
+                var doc = await Task.Run(() => PdfFiles.RenderPage(bytes, choice.PageIndex, choice.Dpi, choice.Transparent));
+                image = LayeredImage.FromDocument(doc, $"Page {choice.PageIndex + 1}");
+                _suggestedName = $"{Path.GetFileNameWithoutExtension(path)}_page{choice.PageIndex + 1}";
+            }
+
+            // No current file: Ctrl+S must never overwrite the original (maybe many-page) PDF
+            SetImage(image, null);
+            _sourceInfo = choice.AllPagesAsLayers
+                ? $"From PDF: {Path.GetFileName(path)}, all {pages.Count} pages – not saved yet"
+                : $"From PDF: {Path.GetFileName(path)}, page {choice.PageIndex + 1} of {pages.Count} – not saved yet";
+            UpdateStatusBar();
+            RememberFolder(path);
+            StatusText.Text = choice.AllPagesAsLayers
+                ? $"{pages.Count} pages as layers (only page 1 is shown – tick the others in Layers)"
+                : $"PDF page {choice.PageIndex + 1} of {pages.Count} · {image.Width} × {image.Height} px · {choice.Dpi} DPI";
+        }
+        catch (DllNotFoundException)
+        {
+            StatusText.Text = "Could not open PDF: pdfium.dll is missing. Run 'dotnet build' again.";
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = $"Could not open PDF: {ex.Message}";
         }
     }
 
@@ -641,7 +724,7 @@ public partial class MainWindow : Window
 
         var suggestedName = _currentFile != null
             ? Path.GetFileNameWithoutExtension(_currentFile)
-            : "sprite";
+            : _suggestedName ?? "sprite";
 
         var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
         {
@@ -678,8 +761,11 @@ public partial class MainWindow : Window
                 await ImageFiles.SaveAsync(image, stream, format);
 
             _currentFile = path;
+            _suggestedName = null;
+            _sourceInfo = FileInfoText(path);
             SetDirty(false);
             RememberFolder(path);
+            UpdateStatusBar();
 
             var note = "";
             if (!format.SupportsAlpha) note = $" (no transparency in {format.Name}, white background used)";
@@ -780,12 +866,21 @@ public partial class MainWindow : Window
         };
     }
 
+    // "LayerTest.psd · Photoshop document"
+    private static string FileInfoText(string path)
+    {
+        var ext = Path.GetExtension(path).TrimStart('.').ToLowerInvariant();
+        var format = ImageFiles.SaveFormats.FirstOrDefault(f => f.Extensions.Contains(ext));
+        var type = format?.Name ?? $"{ext.ToUpperInvariant()} file";
+        return $"{Path.GetFileName(path)} · {type}";
+    }
+
     private void UpdateStatusBar()
     {
         var doc = Surface.Document;
         if (doc == null) return;
 
-        var parts = new List<string>();
+        var parts = new List<string> { _sourceInfo };
         if (_hoverX >= 0 && _hoverY >= 0 && _hoverX < doc.Width && _hoverY < doc.Height)
             parts.Add($"x {_hoverX}, y {_hoverY}");
         parts.Add($"{doc.Width} × {doc.Height} px");
@@ -865,7 +960,7 @@ public partial class MainWindow : Window
             .Select(f => new FilePickerFileType(f.Name) { Patterns = f.Extensions.Select(e => "*." + e).ToList() })
             .ToList();
 
-        var baseName = _currentFile != null ? Path.GetFileNameWithoutExtension(_currentFile) : "sprite";
+        var baseName = _currentFile != null ? Path.GetFileNameWithoutExtension(_currentFile) : _suggestedName ?? "sprite";
         var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
         {
             Title = "Export image",

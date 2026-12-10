@@ -26,6 +26,7 @@ public class BatchWindow : Window
     private readonly NumericUpDown _maxH = new() { Minimum = 1, Maximum = 16384, Value = 256, FormatString = "0", Width = 140 };
     private readonly CheckBox _smooth = new() { Content = "Smooth resize (photos)", IsChecked = false };
     private readonly CheckBox _overwrite = new() { Content = "Overwrite existing files", IsChecked = false };
+    private readonly CheckBox _combinePdf = new() { Content = "Combine everything into one PDF (one page per picture)", IsVisible = false };
     private readonly Button _convert = new() { Content = "Convert", MinWidth = 110, HorizontalContentAlignment = HorizontalAlignment.Center };
     private readonly Button _stop = new() { Content = "Stop", MinWidth = 90, HorizontalContentAlignment = HorizontalAlignment.Center, IsEnabled = false };
     private readonly ProgressBar _progress = new() { Minimum = 0, Maximum = 100, Height = 8 };
@@ -51,6 +52,8 @@ public class BatchWindow : Window
 
         foreach (var f in ImageFiles.SaveFormats) _format.Items.Add($"{f.Name} (.{f.Extensions[0]})");
         _format.SelectedIndex = 0;
+        _format.SelectionChanged += (_, _) =>
+            _combinePdf.IsVisible = ImageFiles.SaveFormats[Math.Max(0, _format.SelectedIndex)].Format == ImageMagick.MagickFormat.Pdf;
 
         _resize.Items.Add("Keep size");
         _resize.Items.Add("Scale by percent");
@@ -126,6 +129,7 @@ public class BatchWindow : Window
 
                 Heading("2. Convert to"),
                 _format,
+                _combinePdf,
 
                 Heading("3. Size"),
                 _resize, _exactPanel, _percentRow, _fitRow, _factorRow, _smooth,
@@ -212,7 +216,8 @@ public class BatchWindow : Window
             (BatchResize)_resize.SelectedIndex,
             (int)(_percent.Value ?? 100), (int)(_maxW.Value ?? 256), (int)(_maxH.Value ?? 256),
             _smooth.IsChecked == true, _overwrite.IsChecked == true,
-            (FitMode)_mode.SelectedIndex, _wholeSteps.IsChecked == true, (int)(_factor.Value ?? 2));
+            (FitMode)_mode.SelectedIndex, _wholeSteps.IsChecked == true, (int)(_factor.Value ?? 2),
+            _combinePdf.IsVisible && _combinePdf.IsChecked == true);
 
         _log.Text = "";
         _progress.Value = 0;
