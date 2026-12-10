@@ -803,10 +803,10 @@ public partial class MainWindow : Window
     {
         SelectButton.Click += (_, _) => SetTool(ToolType.Select);
 
-        RotateLeftButton.Click += (_, _) => TransformImage(ImageOps.RotateLeft);
-        RotateRightButton.Click += (_, _) => TransformImage(ImageOps.RotateRight);
-        FlipHButton.Click += (_, _) => TransformImage(ImageOps.FlipHorizontal);
-        FlipVButton.Click += (_, _) => TransformImage(ImageOps.FlipVertical);
+        RotateLeftButton.Click += (_, _) => TransformImage(ImageOps.RotateLeft, "Rotate left");
+        RotateRightButton.Click += (_, _) => TransformImage(ImageOps.RotateRight, "Rotate right");
+        FlipHButton.Click += (_, _) => TransformImage(ImageOps.FlipHorizontal, "Flip horizontal");
+        FlipVButton.Click += (_, _) => TransformImage(ImageOps.FlipVertical, "Flip vertical");
         ResizeButton.Click += async (_, _) => await SizeOrExportAsync();
         ExportButton.Click += async (_, _) => await SizeOrExportAsync();
         CropButton.Click += (_, _) => CropToSelection();
@@ -815,18 +815,47 @@ public partial class MainWindow : Window
 
         GridBox.IsCheckedChanged += (_, _) => Surface.ShowGrid = GridBox.IsChecked == true;
 
-        // Layers panel on the right
+        // Right side: Layers on top, History below (each can be hidden, drag the bar between them)
         var layers = new LayersPanel(Surface);
-        LayersHost.Child = layers;
-        layers.CloseRequested += () => LayersBox.IsChecked = false;
-        LayersBox.IsChecked = _settings.LayersPanelOpen;
-        LayersHost.IsVisible = _settings.LayersPanelOpen;
-        LayersBox.IsCheckedChanged += (_, _) =>
+        var history = new HistoryPanel(Surface);
+        var splitter = new GridSplitter
         {
-            LayersHost.IsVisible = LayersBox.IsChecked == true;
-            _settings.LayersPanelOpen = LayersHost.IsVisible;
-            _settings.Save();
+            Height = 6,
+            Background = new SolidColorBrush(Color.Parse("#3C3C3C")),
+            ResizeDirection = GridResizeDirection.Rows
         };
+        var rightColumn = new Grid { RowDefinitions = new RowDefinitions("*,Auto,190") };
+        Grid.SetRow(layers, 0);
+        Grid.SetRow(splitter, 1);
+        Grid.SetRow(history, 2);
+        rightColumn.Children.Add(layers);
+        rightColumn.Children.Add(splitter);
+        rightColumn.Children.Add(history);
+        LayersHost.Child = rightColumn;
+
+        void UpdateRightSide()
+        {
+            bool showLayers = LayersBox.IsChecked == true, showHistory = HistoryBox.IsChecked == true;
+            layers.IsVisible = showLayers;
+            history.IsVisible = showHistory;
+            splitter.IsVisible = showLayers && showHistory;
+            // Only History: let it use the whole height
+            rightColumn.RowDefinitions[0].Height = showLayers ? GridLength.Star : new GridLength(0);
+            rightColumn.RowDefinitions[2].Height = !showHistory ? new GridLength(0)
+                : showLayers ? new GridLength(190) : GridLength.Star;
+            LayersHost.IsVisible = showLayers || showHistory;
+            _settings.LayersPanelOpen = showLayers;
+            _settings.HistoryPanelOpen = showHistory;
+            _settings.Save();
+        }
+
+        layers.CloseRequested += () => LayersBox.IsChecked = false;
+        history.CloseRequested += () => HistoryBox.IsChecked = false;
+        LayersBox.IsChecked = _settings.LayersPanelOpen;
+        HistoryBox.IsChecked = _settings.HistoryPanelOpen;
+        LayersBox.IsCheckedChanged += (_, _) => UpdateRightSide();
+        HistoryBox.IsCheckedChanged += (_, _) => UpdateRightSide();
+        UpdateRightSide();
         Surface.LayersChanged += UpdateStatusBar;
         Surface.HistoryChanged += UpdateUndoInfo;
         Surface.Hint += message => StatusText.Text = message;
@@ -895,12 +924,12 @@ public partial class MainWindow : Window
     }
 
     // Rotate / flip the whole image as one undo step
-    private void TransformImage(Func<PixelDocument, PixelDocument> op)
+    private void TransformImage(Func<PixelDocument, PixelDocument> op, string name)
     {
         Surface.DropFloating();
         var image = Surface.Image;
         if (image == null) return;
-        Surface.ReplaceImage(image.Map(op)); // every layer
+        Surface.ReplaceImage(image.Map(op), name); // every layer
     }
 
     // Size / Export: change size, convert to a screen or icon size, or export as a new file.
@@ -952,7 +981,7 @@ public partial class MainWindow : Window
         {
             var part = sel is { } c ? ImageOps.Crop(layer, c.X, c.Y, c.Width, c.Height) : layer;
             return SizeConvert.ToSize(part, result.Width, result.Height, result.Mode, result.Smooth, result.WholeSteps);
-        }));
+        }), $"Size {result.Width} × {result.Height}");
         ZoomToFit();
         StatusText.Text = $"Image is now {converted.Width} × {converted.Height} px";
     }
@@ -1006,7 +1035,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        Surface.ReplaceImage(image.Map(layer => ImageOps.Crop(layer, sel.X, sel.Y, sel.Width, sel.Height)));
+        Surface.ReplaceImage(image.Map(layer => ImageOps.Crop(layer, sel.X, sel.Y, sel.Width, sel.Height)), "Crop");
         ZoomToFit();
     }
 
@@ -1508,6 +1537,7 @@ public partial class MainWindow : Window
 
         if (e.Key == Key.Enter) { Surface.ClearSelection(); return; } // place a pasted / moved piece
         if (e.Key == Key.F7) { LayersBox.IsChecked = LayersBox.IsChecked != true; return; }
+        if (e.Key == Key.F8) { HistoryBox.IsChecked = HistoryBox.IsChecked != true; return; }
         if (e.Key == Key.Delete) { Surface.DeleteSelection(); return; }
 
         bool ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control);

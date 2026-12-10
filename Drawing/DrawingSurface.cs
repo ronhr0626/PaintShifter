@@ -211,6 +211,31 @@ public class DrawingSurface : Control, ICustomHitTest
         context.DrawRectangle(null, new Pen(Brushes.White, 1, new DashStyle(new double[] { 4, 4 }, 0)), box);
     }
 
+    private static string ToolName(ToolType tool) => tool switch
+    {
+        ToolType.Pencil => "Pencil",
+        ToolType.Eraser => "Eraser",
+        ToolType.Fill => "Fill",
+        ToolType.Line => "Line",
+        ToolType.Rectangle => "Rectangle",
+        ToolType.Ellipse => "Ellipse",
+        ToolType.Triangle => "Triangle",
+        _ => tool.ToString()
+    };
+
+    // ---------- History panel: jump to a step ----------
+
+    // position = how many undo steps should remain (0 = the start)
+    public void GoToHistory(int position)
+    {
+        FinishLayerEdit();
+        int now = History.UndoCount;
+        if (position < now)
+            for (int i = 0; i < now - position && History.CanUndo; i++) Undo();
+        else
+            for (int i = 0; i < position - now && History.CanRedo; i++) Redo();
+    }
+
     // ---------- Snapshots for undo ----------
 
     private LayerPixelsSnapshot TakeLayerPixels(Layer layer) =>
@@ -232,10 +257,10 @@ public class DrawingSurface : Control, ICustomHitTest
     }
 
     // Before drawing on the active layer
-    private void PushActivePixels() => BeginLayerEdit();
+    private void PushActivePixels(string name) => BeginLayerEdit(name);
 
     // Before adding / removing / moving layers or changing the image size
-    private void PushWholeImage() => Push(TakeImage());
+    private void PushWholeImage(string name) => Push(TakeImage() with { Name = name });
 
     // ---------- Drawing steps: only the changed area is kept ----------
     // When an edit starts we copy the layer once (into a buffer that is reused).
@@ -244,10 +269,12 @@ public class DrawingSurface : Control, ICustomHitTest
     private byte[]? _editBase;
     private Guid _editLayer;
     private bool _editPending;
+    private string _editName = "Change";
 
-    private void BeginLayerEdit()
+    private void BeginLayerEdit(string name)
     {
         FinishLayerEdit();
+        _editName = name;
         var layer = _image!.Active;
         var px = layer.Pixels.Pixels;
         if (_editBase == null || _editBase.Length != px.Length) _editBase = new byte[px.Length];
@@ -265,7 +292,7 @@ public class DrawingSurface : Control, ICustomHitTest
 
         var snap = RegionDiff(layer, _editBase);
         if (snap == null) return;
-        History.PushSnapshot(snap);
+        History.PushSnapshot(snap with { Name = _editName });
         HistoryChanged?.Invoke();
     }
 
@@ -343,7 +370,7 @@ public class DrawingSurface : Control, ICustomHitTest
                 break;
 
             case LayerPropsSnapshot p when _image.Find(p.LayerId) is { } layer:
-                layer.Name = p.Name;
+                layer.Name = p.LayerName;
                 layer.Visible = p.Visible;
                 layer.Opacity = p.Opacity;
                 break;
@@ -365,11 +392,11 @@ public class DrawingSurface : Control, ICustomHitTest
     // ---------- Whole-image changes (rotate, crop, resize, layers) ----------
 
     // Swaps in a new image (other size allowed) as one undo step
-    public void ReplaceImage(LayeredImage newImage)
+    public void ReplaceImage(LayeredImage newImage, string name = "Change image")
     {
         if (_image == null) return;
         DropFloating();
-        PushWholeImage();
+        PushWholeImage(name);
         SetImageKeepHistory(newImage);
         Selection = null;
         SelectionChanged?.Invoke();
@@ -452,7 +479,7 @@ public class DrawingSurface : Control, ICustomHitTest
     {
         if (_previewBase == null) return;
         if (_image?.Find(_previewBase.LayerId) is { } layer && RegionDiff(layer, _previewBase.Pixels) is { } snap)
-            Push(snap);
+            Push(snap with { Name = "Text" });
         _previewBase = null;
         DocumentChanged?.Invoke();
         LayersChanged?.Invoke(); // thumbnail
@@ -484,7 +511,7 @@ public class DrawingSurface : Control, ICustomHitTest
         if (_image == null) return;
         CommitPreview();
         DropFloating();
-        PushWholeImage();
+        PushWholeImage("New layer");
         var layer = new Layer(new PixelDocument(_image.Width, _image.Height) { Dpi = _image.Dpi }) { Name = _image.NextLayerName() };
         _image.Layers.Insert(_image.ActiveIndex + 1, layer); // just above the active layer
         _image.ActiveIndex++;
@@ -496,7 +523,7 @@ public class DrawingSurface : Control, ICustomHitTest
         if (_image == null) return;
         CommitPreview();
         DropFloating();
-        PushWholeImage();
+        PushWholeImage("Duplicate layer");
         var copy = _image.Active.Clone(keepId: false);
         copy.Name = _image.Active.Name + " copy";
         _image.Layers.Insert(_image.ActiveIndex + 1, copy);
@@ -514,7 +541,7 @@ public class DrawingSurface : Control, ICustomHitTest
         }
         CommitPreview();
         DropFloating();
-        PushWholeImage();
+        PushWholeImage("Delete layer");
         _image.Layers.RemoveAt(_image.ActiveIndex);
         _image.ActiveIndex = Math.Min(_image.ActiveIndex, _image.Layers.Count - 1);
         AfterLayerChange();
@@ -528,7 +555,7 @@ public class DrawingSurface : Control, ICustomHitTest
         if (to < 0 || to >= _image.Layers.Count) return;
         CommitPreview();
         DropFloating();
-        PushWholeImage();
+        PushWholeImage(delta > 0 ? "Move layer up" : "Move layer down");
         (_image.Layers[from], _image.Layers[to]) = (_image.Layers[to], _image.Layers[from]);
         _image.ActiveIndex = to;
         AfterLayerChange();
@@ -546,7 +573,7 @@ public class DrawingSurface : Control, ICustomHitTest
         }
         CommitPreview();
         DropFloating();
-        PushWholeImage();
+        PushWholeImage("Merge down");
         var top = _image.Layers[i];
         var below = _image.Layers[i - 1];
         if (top.Visible) LayeredImage.BlendOver(below.Pixels.Pixels, top.Pixels.Pixels, top.Opacity);
@@ -561,7 +588,7 @@ public class DrawingSurface : Control, ICustomHitTest
         if (_image == null || _image.Layers.Count == 1) return;
         CommitPreview();
         DropFloating();
-        PushWholeImage();
+        PushWholeImage("Flatten image");
         var flat = _image.Flatten();
         _image.Layers.Clear();
         _image.Layers.Add(new Layer(flat) { Name = "Background" });
@@ -575,7 +602,8 @@ public class DrawingSurface : Control, ICustomHitTest
         var layer = _image.Layers[index];
         if (layer.Visible == visible) return;
         DropFloating();
-        Push(new LayerPropsSnapshot(layer.Id, layer.Name, layer.Visible, layer.Opacity));
+        Push(new LayerPropsSnapshot(layer.Id, layer.Name, layer.Visible, layer.Opacity)
+            { Name = (visible ? "Show " : "Hide ") + layer.Name });
         layer.Visible = visible;
         AfterLayerChange();
     }
@@ -586,7 +614,7 @@ public class DrawingSurface : Control, ICustomHitTest
         var layer = _image.Layers[index];
         name = name.Trim();
         if (name.Length == 0 || name == layer.Name) return;
-        Push(new LayerPropsSnapshot(layer.Id, layer.Name, layer.Visible, layer.Opacity));
+        Push(new LayerPropsSnapshot(layer.Id, layer.Name, layer.Visible, layer.Opacity) { Name = "Rename layer" });
         layer.Name = name;
         AfterLayerChange();
     }
@@ -603,7 +631,7 @@ public class DrawingSurface : Control, ICustomHitTest
         if (Math.Abs(layer.Opacity - opacity) < 0.001) return;
 
         if (_opacityLayer != layer.Id || DateTime.Now - _opacityTime > TimeSpan.FromSeconds(1.5))
-            Push(new LayerPropsSnapshot(layer.Id, layer.Name, layer.Visible, layer.Opacity));
+            Push(new LayerPropsSnapshot(layer.Id, layer.Name, layer.Visible, layer.Opacity) { Name = "Layer opacity" });
         _opacityLayer = layer.Id;
         _opacityTime = DateTime.Now;
 
@@ -662,7 +690,7 @@ public class DrawingSurface : Control, ICustomHitTest
         }
         else
         {
-            PushActivePixels();
+            PushActivePixels("Delete");
             ImageOps.Clear(_doc, sel.X, sel.Y, sel.Width, sel.Height);
         }
 
@@ -679,7 +707,7 @@ public class DrawingSurface : Control, ICustomHitTest
         if (_doc == null) return;
         DropFloating();
 
-        PushActivePixels();
+        PushActivePixels("Paste");
         _floatBase = (byte[])_doc.Pixels.Clone();
         _floating = piece;
         _floatX = x;
@@ -728,7 +756,7 @@ public class DrawingSurface : Control, ICustomHitTest
     {
         if (_doc == null || Selection is not { } sel || _floating != null) return;
 
-        PushActivePixels();
+        PushActivePixels("Move selection");
         _floating = ImageOps.Crop(_doc, sel.X, sel.Y, sel.Width, sel.Height);
         ImageOps.Clear(_doc, sel.X, sel.Y, sel.Width, sel.Height);
         _floatBase = (byte[])_doc.Pixels.Clone();
@@ -833,8 +861,8 @@ public class DrawingSurface : Control, ICustomHitTest
             return;
         }
 
-        // Save a snapshot first
-        PushActivePixels();
+        // Save a snapshot first (named after the tool, for the History panel)
+        PushActivePixels(right && !ShapeTools.IsShape(Tool) && Tool != ToolType.Fill ? "Eraser" : ToolName(Tool));
         DocumentChanged?.Invoke();
 
         // Shapes: remember where we started, draw the preview while dragging

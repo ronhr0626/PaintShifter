@@ -155,8 +155,12 @@
                             </DockPanel>
                             <Slider x:Name="ZoomSlider" Minimum="1" Maximum="64" Value="8"
                                     TickFrequency="1" IsSnapToTickEnabled="True" Margin="0,-10,0,-10" />
-                            <CheckBox x:Name="LayersBox" Content="Layers (F7)" Foreground="White" IsChecked="True"
-                                      ToolTip.Tip="Show or hide the Layers panel on the right" />
+                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                <CheckBox x:Name="LayersBox" Content="Layers (F7)" Foreground="White" IsChecked="True"
+                                          ToolTip.Tip="Show or hide the Layers panel on the right" />
+                                <CheckBox x:Name="HistoryBox" Content="History (F8)" Foreground="White" IsChecked="True"
+                                          ToolTip.Tip="Show or hide the History panel on the right" />
+                            </StackPanel>
                             <CheckBox x:Name="GridBox" Content="Pixel grid" Foreground="White"
                                       ToolTip.Tip="Lines between pixels (shown from zoom 4x)" />
                         </StackPanel>

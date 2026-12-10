@@ -12,6 +12,9 @@ namespace PaintShifter.History;
 public abstract record Snapshot
 {
     public abstract long Bytes { get; }
+
+    // What the step was, shown in the History panel ("Pencil", "New layer", "Rotate right"…)
+    public string Name { get; init; } = "Change";
 }
 
 public sealed record LayerPixelsSnapshot(Guid LayerId, byte[] Pixels) : Snapshot
@@ -25,7 +28,7 @@ public sealed record LayerRegionSnapshot(Guid LayerId, int X, int Y, int Width, 
     public override long Bytes => Pixels.Length + 64;
 }
 
-public sealed record LayerPropsSnapshot(Guid LayerId, string Name, bool Visible, double Opacity) : Snapshot
+public sealed record LayerPropsSnapshot(Guid LayerId, string LayerName, bool Visible, double Opacity) : Snapshot
 {
     public override long Bytes => 64;
 }
@@ -51,6 +54,14 @@ public class UndoStack
     public bool CanRedo => _redo.Count > 0;
     public int UndoCount => _undo.Count;
     public long UsedBytes => _usedBytes;
+    public int RedoCount => _redo.Count;
+
+    // True when the oldest steps had to be forgotten to stay under the memory limit
+    public bool LostOldSteps { get; private set; }
+
+    // Names of the steps, oldest first (undo) and next first (redo)
+    public IEnumerable<string> UndoNames => _undo.Select(s => s.Name);
+    public IEnumerable<string> RedoNames => _redo.Select(s => s.Name);
 
     public long MaxBytes
     {
@@ -84,7 +95,7 @@ public class UndoStack
         _undo.RemoveLast();
         _usedBytes -= previous.Bytes;
 
-        var now = captureNow(previous);
+        var now = captureNow(previous) with { Name = previous.Name };
         _redo.Push(now);
         _usedBytes += now.Bytes;
         return previous;
@@ -97,7 +108,7 @@ public class UndoStack
         var next = _redo.Pop();
         _usedBytes -= next.Bytes;
 
-        var now = captureNow(next);
+        var now = captureNow(next) with { Name = next.Name };
         _undo.AddLast(now);
         _usedBytes += now.Bytes;
         return next;
@@ -108,6 +119,7 @@ public class UndoStack
         _undo.Clear();
         _redo.Clear();
         _usedBytes = 0;
+        LostOldSteps = false;
     }
 
     // Forget the oldest steps until we are under the memory limit (always keep at least one)
@@ -117,6 +129,7 @@ public class UndoStack
         {
             _usedBytes -= _undo.First!.Value.Bytes;
             _undo.RemoveFirst();
+            LostOldSteps = true;
         }
     }
 }
