@@ -28,12 +28,12 @@ public sealed record LayerRegionSnapshot(Guid LayerId, int X, int Y, int Width, 
     public override long Bytes => Pixels.Length + 64;
 }
 
-public sealed record LayerPropsSnapshot(Guid LayerId, string LayerName, bool Visible, double Opacity) : Snapshot
+public sealed record LayerPropsSnapshot(Guid LayerId, string LayerName, bool Visible, double Opacity, Drawing.BlendMode Blend) : Snapshot
 {
     public override long Bytes => 64;
 }
 
-public record LayerState(Guid Id, string Name, bool Visible, double Opacity, byte[] Pixels);
+public record LayerState(Guid Id, string Name, bool Visible, double Opacity, Drawing.BlendMode Blend, byte[] Pixels);
 
 public sealed record ImageSnapshot(int Width, int Height, int Dpi, int ActiveIndex, LayerState[] Layers) : Snapshot
 {

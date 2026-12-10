@@ -4,6 +4,19 @@ using System.Linq;
 
 namespace PaintShifter.Drawing;
 
+// How a layer mixes with the layers below it (like Photoshop's blend modes)
+public enum BlendMode
+{
+    Normal,     // covers what is below
+    Multiply,   // darkens: good for shadows
+    Screen,     // lightens: good for light and glow
+    Overlay,    // more contrast: darks darker, lights lighter
+    Darken,     // keeps the darker colour
+    Lighten,    // keeps the lighter colour
+    Add,        // adds light (Linear Dodge): strong glow
+    Difference  // inverts where colours are bright
+}
+
 // One layer: its own pixels plus name, visibility and opacity
 public class Layer
 {
@@ -11,6 +24,7 @@ public class Layer
     public string Name { get; set; } = "Layer";
     public bool Visible { get; set; } = true;
     public double Opacity { get; set; } = 1.0; // 0..1
+    public BlendMode Blend { get; set; } = BlendMode.Normal;
     public PixelDocument Pixels { get; set; }
 
     public Layer(PixelDocument pixels) => Pixels = pixels;
@@ -20,7 +34,8 @@ public class Layer
         Id = keepId ? Id : Guid.NewGuid(),
         Name = Name,
         Visible = Visible,
-        Opacity = Opacity
+        Opacity = Opacity,
+        Blend = Blend
     };
 
     public static PixelDocument CopyOfPixels(PixelDocument doc) => CopyOf(doc);
@@ -68,7 +83,7 @@ public class LayeredImage
     {
         var result = new LayeredImage { ActiveIndex = ActiveIndex };
         foreach (var l in Layers)
-            result.Layers.Add(new Layer(op(l.Pixels)) { Id = l.Id, Name = l.Name, Visible = l.Visible, Opacity = l.Opacity });
+            result.Layers.Add(new Layer(op(l.Pixels)) { Id = l.Id, Name = l.Name, Visible = l.Visible, Opacity = l.Opacity, Blend = l.Blend });
         return result;
     }
 
@@ -85,7 +100,7 @@ public class LayeredImage
         Array.Clear(target);
         foreach (var layer in Layers)
             if (layer.Visible && layer.Opacity > 0)
-                BlendOver(target, layer.Pixels.Pixels, layer.Opacity);
+                BlendOver(target, layer.Pixels.Pixels, layer.Opacity, layer.Blend);
     }
 
     // Single visible layer at full opacity: the screen can show its pixels directly
@@ -101,9 +116,15 @@ public class LayeredImage
         return only != null && only.Opacity >= 1 ? only.Pixels.Pixels : null;
     }
 
-    // Puts 'src' on top of 'dst' (both RGBA, not premultiplied) with an extra layer opacity
-    public static void BlendOver(byte[] dst, byte[] src, double opacity)
+    // Puts 'src' on top of 'dst' (both RGBA, not premultiplied) with a layer opacity and blend mode
+    public static void BlendOver(byte[] dst, byte[] src, double opacity, BlendMode mode = BlendMode.Normal)
     {
+        if (mode != BlendMode.Normal)
+        {
+            BlendOverMode(dst, src, opacity, mode);
+            return;
+        }
+
         int op = (int)Math.Round(Math.Clamp(opacity, 0, 1) * 255);
         for (int i = 0; i < src.Length; i += 4)
         {
@@ -129,4 +150,42 @@ public class LayeredImage
             dst[i + 3] = (byte)outA;
         }
     }
+
+    // Blend modes, the same way Photoshop and the W3C compositing spec do it:
+    // first mix the colours with the mode, then put the result "over" what is below
+    private static void BlendOverMode(byte[] dst, byte[] src, double opacity, BlendMode mode)
+    {
+        int op = (int)Math.Round(Math.Clamp(opacity, 0, 1) * 255);
+        for (int i = 0; i < src.Length; i += 4)
+        {
+            int sa = src[i + 3] * op / 255;
+            if (sa == 0) continue;
+
+            int da = dst[i + 3];
+            int keep = da * (255 - sa) / 255;
+            int outA = sa + keep;
+
+            for (int c = 0; c < 3; c++)
+            {
+                int cs = src[i + c], cb = dst[i + c];
+                // Where there is nothing below, the layer just shows its own colour
+                int mixed = (cs * (255 - da) + Mix(mode, cb, cs) * da) / 255;
+                dst[i + c] = (byte)((mixed * sa + cb * keep) / outA);
+            }
+            dst[i + 3] = (byte)outA;
+        }
+    }
+
+    // One colour channel: cb = below (backdrop), cs = this layer (source), both 0..255
+    private static int Mix(BlendMode mode, int cb, int cs) => mode switch
+    {
+        BlendMode.Multiply => cs * cb / 255,
+        BlendMode.Screen => cs + cb - cs * cb / 255,
+        BlendMode.Overlay => cb < 128 ? 2 * cs * cb / 255 : 255 - 2 * (255 - cs) * (255 - cb) / 255,
+        BlendMode.Darken => Math.Min(cs, cb),
+        BlendMode.Lighten => Math.Max(cs, cb),
+        BlendMode.Add => Math.Min(255, cs + cb),
+        BlendMode.Difference => Math.Abs(cs - cb),
+        _ => cs
+    };
 }

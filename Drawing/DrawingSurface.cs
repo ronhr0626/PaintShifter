@@ -245,7 +245,7 @@ public class DrawingSurface : Control, ICustomHitTest
     {
         var img = _image!;
         return new ImageSnapshot(img.Width, img.Height, img.Dpi, img.ActiveIndex,
-            img.Layers.Select(l => new LayerState(l.Id, l.Name, l.Visible, l.Opacity, (byte[])l.Pixels.Pixels.Clone())).ToArray());
+            img.Layers.Select(l => new LayerState(l.Id, l.Name, l.Visible, l.Opacity, l.Blend, (byte[])l.Pixels.Pixels.Clone())).ToArray());
     }
 
     // Every undo step goes through here, so a drawing step in progress is always saved first
@@ -349,7 +349,7 @@ public class DrawingSurface : Control, ICustomHitTest
             case LayerPixelsSnapshot p when _image!.Find(p.LayerId) is { } layer:
                 return TakeLayerPixels(layer);
             case LayerPropsSnapshot p when _image!.Find(p.LayerId) is { } layer:
-                return new LayerPropsSnapshot(layer.Id, layer.Name, layer.Visible, layer.Opacity);
+                return new LayerPropsSnapshot(layer.Id, layer.Name, layer.Visible, layer.Opacity, layer.Blend);
             default:
                 return TakeImage();
         }
@@ -373,6 +373,7 @@ public class DrawingSurface : Control, ICustomHitTest
                 layer.Name = p.LayerName;
                 layer.Visible = p.Visible;
                 layer.Opacity = p.Opacity;
+                layer.Blend = p.Blend;
                 break;
 
             case ImageSnapshot full:
@@ -381,7 +382,7 @@ public class DrawingSurface : Control, ICustomHitTest
                 {
                     var px = new PixelDocument(full.Width, full.Height) { Dpi = full.Dpi };
                     Array.Copy(l.Pixels, px.Pixels, l.Pixels.Length);
-                    restored.Layers.Add(new Layer(px) { Id = l.Id, Name = l.Name, Visible = l.Visible, Opacity = l.Opacity });
+                    restored.Layers.Add(new Layer(px) { Id = l.Id, Name = l.Name, Visible = l.Visible, Opacity = l.Opacity, Blend = l.Blend });
                 }
                 SetImageKeepHistory(restored);
                 return;
@@ -576,7 +577,7 @@ public class DrawingSurface : Control, ICustomHitTest
         PushWholeImage("Merge down");
         var top = _image.Layers[i];
         var below = _image.Layers[i - 1];
-        if (top.Visible) LayeredImage.BlendOver(below.Pixels.Pixels, top.Pixels.Pixels, top.Opacity);
+        if (top.Visible) LayeredImage.BlendOver(below.Pixels.Pixels, top.Pixels.Pixels, top.Opacity, top.Blend);
         _image.Layers.RemoveAt(i);
         _image.ActiveIndex = i - 1;
         AfterLayerChange();
@@ -602,7 +603,7 @@ public class DrawingSurface : Control, ICustomHitTest
         var layer = _image.Layers[index];
         if (layer.Visible == visible) return;
         DropFloating();
-        Push(new LayerPropsSnapshot(layer.Id, layer.Name, layer.Visible, layer.Opacity)
+        Push(new LayerPropsSnapshot(layer.Id, layer.Name, layer.Visible, layer.Opacity, layer.Blend)
             { Name = (visible ? "Show " : "Hide ") + layer.Name });
         layer.Visible = visible;
         AfterLayerChange();
@@ -614,8 +615,18 @@ public class DrawingSurface : Control, ICustomHitTest
         var layer = _image.Layers[index];
         name = name.Trim();
         if (name.Length == 0 || name == layer.Name) return;
-        Push(new LayerPropsSnapshot(layer.Id, layer.Name, layer.Visible, layer.Opacity) { Name = "Rename layer" });
+        Push(new LayerPropsSnapshot(layer.Id, layer.Name, layer.Visible, layer.Opacity, layer.Blend) { Name = "Rename layer" });
         layer.Name = name;
+        AfterLayerChange();
+    }
+
+    public void SetLayerBlend(BlendMode mode)
+    {
+        if (_image == null) return;
+        var layer = _image.Active;
+        if (layer.Blend == mode) return;
+        Push(new LayerPropsSnapshot(layer.Id, layer.Name, layer.Visible, layer.Opacity, layer.Blend) { Name = $"Blend: {mode}" });
+        layer.Blend = mode;
         AfterLayerChange();
     }
 
@@ -631,7 +642,7 @@ public class DrawingSurface : Control, ICustomHitTest
         if (Math.Abs(layer.Opacity - opacity) < 0.001) return;
 
         if (_opacityLayer != layer.Id || DateTime.Now - _opacityTime > TimeSpan.FromSeconds(1.5))
-            Push(new LayerPropsSnapshot(layer.Id, layer.Name, layer.Visible, layer.Opacity) { Name = "Layer opacity" });
+            Push(new LayerPropsSnapshot(layer.Id, layer.Name, layer.Visible, layer.Opacity, layer.Blend) { Name = "Layer opacity" });
         _opacityLayer = layer.Id;
         _opacityTime = DateTime.Now;
 

@@ -21,8 +21,21 @@ public class LayersPanel : UserControl
     private readonly DrawingSurface _surface;
     private readonly StackPanel _list = new() { Spacing = 2 };
     private readonly Slider _opacity = new() { Minimum = 0, Maximum = 100, Value = 100, Margin = new Thickness(0, -8, 0, -8) };
-    private readonly TextBlock _opacityText = new() { Text = "Opacity 100%", Foreground = Brushes.LightGray };
-    private readonly Button _new, _duplicate, _delete, _up, _down, _merge, _flatten;
+    private readonly TextBlock _opacityText = new() { Text = "100%", Foreground = Brushes.LightGray };
+    private readonly ComboBox _blend = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
+
+    private static readonly (BlendMode Mode, string Tip)[] BlendChoices =
+    {
+        (BlendMode.Normal, "Covers what is below"),
+        (BlendMode.Multiply, "Darkens – good for shadows"),
+        (BlendMode.Screen, "Lightens – good for light and glow"),
+        (BlendMode.Overlay, "More contrast: darks darker, lights lighter"),
+        (BlendMode.Darken, "Keeps the darker colour"),
+        (BlendMode.Lighten, "Keeps the lighter colour"),
+        (BlendMode.Add, "Adds light – strong glow"),
+        (BlendMode.Difference, "Inverts where colours are bright")
+    };
+    private readonly Button _new, _duplicate, _delete, _up, _down, _merge;
     private readonly Dictionary<Guid, Image> _thumbs = new();
     private bool _updating;
     private bool _renaming;
@@ -54,7 +67,6 @@ public class LayersPanel : UserControl
         _up = Small("▲ Up", "Move the layer up (in front)", () => _surface.MoveLayer(+1));
         _down = Small("▼ Down", "Move the layer down (behind)", () => _surface.MoveLayer(-1));
         _merge = Small("Merge ↓", "Merge this layer into the layer below", _surface.MergeDown);
-        _flatten = Small("Flatten image", "Merge all visible layers into one", _surface.FlattenImage);
 
         var buttons = new Grid
         {
@@ -67,10 +79,25 @@ public class LayersPanel : UserControl
         Put(_new, 0, 0); Put(_duplicate, 0, 1); Put(_delete, 0, 2);
         Put(_up, 1, 0); Put(_down, 1, 1); Put(_merge, 1, 2);
 
+        // Short names in the list, the explanation as a tooltip on each choice
+        foreach (var b in BlendChoices)
+        {
+            var item = new ComboBoxItem { Content = b.Mode.ToString() };
+            ToolTip.SetTip(item, b.Tip);
+            _blend.Items.Add(item);
+        }
+        _blend.SelectedIndex = 0;
+        ToolTip.SetTip(_blend, "How this layer mixes with the layers below it");
+        _blend.SelectionChanged += (_, _) =>
+        {
+            if (_updating || _blend.SelectedIndex < 0) return;
+            _surface.SetLayerBlend(BlendChoices[_blend.SelectedIndex].Mode);
+        };
+
         _opacity.PropertyChanged += (_, e) =>
         {
             if (e.Property != Slider.ValueProperty || _updating) return;
-            _opacityText.Text = $"Opacity {(int)_opacity.Value}%";
+            _opacityText.Text = $"{(int)_opacity.Value}%";
             _surface.SetLayerOpacity(_opacity.Value / 100.0);
         };
 
@@ -86,22 +113,27 @@ public class LayersPanel : UserControl
             Text = "Layers", FontWeight = FontWeight.Bold, FontSize = 14, VerticalAlignment = VerticalAlignment.Center
         });
 
-        var bottom = new StackPanel
+        // Compact: "Blend [list]" and "Opacity [slider] 70%" on one line each
+        var bottom = new Grid
         {
-            Spacing = 4,
-            Margin = new Thickness(0, 8, 0, 0),
-            Children =
-            {
-                _opacityText,
-                _opacity,
-                _flatten,
-                new TextBlock
-                {
-                    Text = "Click = select · double-click = rename · tick = show/hide · right-click = more",
-                    FontSize = 11, Foreground = Brushes.Gray, TextWrapping = TextWrapping.Wrap
-                }
-            }
+            ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
+            RowDefinitions = new RowDefinitions("Auto,Auto"),
+            ColumnSpacing = 8,
+            RowSpacing = 6,
+            Margin = new Thickness(0, 8, 0, 0)
         };
+        void Cell(Control c, int row, int col, int span = 1)
+        {
+            Grid.SetRow(c, row); Grid.SetColumn(c, col); Grid.SetColumnSpan(c, span);
+            bottom.Children.Add(c);
+        }
+        _opacityText.VerticalAlignment = VerticalAlignment.Center;
+        _opacityText.MinWidth = 36;
+        Cell(new TextBlock { Text = "Blend", Foreground = Brushes.LightGray, VerticalAlignment = VerticalAlignment.Center }, 0, 0);
+        Cell(_blend, 0, 1, 2);
+        Cell(new TextBlock { Text = "Opacity", Foreground = Brushes.LightGray, VerticalAlignment = VerticalAlignment.Center }, 1, 0);
+        Cell(_opacity, 1, 1);
+        Cell(_opacityText, 1, 2);
 
         var root = new DockPanel { Margin = new Thickness(10) };
         DockPanel.SetDock(header, Dock.Top);
@@ -110,7 +142,9 @@ public class LayersPanel : UserControl
         root.Children.Add(header);
         root.Children.Add(buttons);
         root.Children.Add(bottom);
-        root.Children.Add(new ScrollViewer { Content = _list, Margin = new Thickness(0, 8, 0, 0) });
+        var scroller = new ScrollViewer { Content = _list, Margin = new Thickness(0, 8, 0, 0) };
+        ToolTip.SetTip(scroller, "Click = select · double-click = rename · tick = show/hide · right-click = more (Flatten image)");
+        root.Children.Add(scroller);
         Content = root;
 
         _surface.LayersChanged += Rebuild;
@@ -140,11 +174,11 @@ public class LayersPanel : UserControl
         _up.IsEnabled = a < image.Layers.Count - 1;
         _down.IsEnabled = a > 0;
         _merge.IsEnabled = a > 0;
-        _flatten.IsEnabled = image.Layers.Count > 1;
 
         _updating = true;
+        _blend.SelectedIndex = Array.FindIndex(BlendChoices, b => b.Mode == image.Active.Blend);
         _opacity.Value = Math.Round(image.Active.Opacity * 100);
-        _opacityText.Text = $"Opacity {(int)_opacity.Value}%";
+        _opacityText.Text = $"{(int)_opacity.Value}%";
         _updating = false;
     }
 
@@ -168,7 +202,8 @@ public class LayersPanel : UserControl
             Child = new Grid { Children = { new CheckerCanvas { CellSize = 4 }, thumb } }
         };
 
-        var info = layer.Opacity < 1 ? $"{(int)Math.Round(layer.Opacity * 100)}%" : "";
+        var info = layer.Blend != BlendMode.Normal ? layer.Blend.ToString() : "";
+        if (layer.Opacity < 1) info += (info.Length > 0 ? " · " : "") + $"{(int)Math.Round(layer.Opacity * 100)}%";
         if (!layer.Visible) info = info.Length > 0 ? info + " · hidden" : "hidden";
 
         var name = new TextBlock
@@ -187,9 +222,19 @@ public class LayersPanel : UserControl
         if (info.Length > 0)
             nameCell.Children.Add(new TextBlock { Text = info, FontSize = 11, Foreground = Brushes.Gray });
 
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*"), ColumnSpacing = 6 };
-        Grid.SetColumn(thumbBox, 1);
-        Grid.SetColumn(nameCell, 2);
+        // Number from the top: the top layer is 1
+        var number = new TextBlock
+        {
+            Text = (image.Layers.Count - index).ToString(),
+            Foreground = Brushes.Gray, FontSize = 12, MinWidth = 14,
+            TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center
+        };
+
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,Auto,*"), ColumnSpacing = 6 };
+        Grid.SetColumn(visible, 1);
+        Grid.SetColumn(thumbBox, 2);
+        Grid.SetColumn(nameCell, 3);
+        grid.Children.Add(number);
         grid.Children.Add(visible);
         grid.Children.Add(thumbBox);
         grid.Children.Add(nameCell);

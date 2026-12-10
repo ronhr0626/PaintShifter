@@ -916,7 +916,7 @@ public partial class MainWindow : Window
         parts.Add($"{doc.Width} × {doc.Height} px");
         parts.Add($"Zoom {Surface.Zoom}x");
         if (Surface.Image is { } img && img.Layers.Count > 1)
-            parts.Add($"Layer: {img.Active.Name} ({img.ActiveIndex + 1} of {img.Layers.Count})");
+            parts.Add($"Layer {img.Layers.Count - img.ActiveIndex} of {img.Layers.Count}: {img.Active.Name}"); // 1 = top
         if (Surface.Selection is { } sel)
             parts.Add($"Selection {sel.Width} × {sel.Height} at {sel.X}, {sel.Y}");
 

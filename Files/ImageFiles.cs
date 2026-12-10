@@ -78,8 +78,13 @@ public static class ImageFiles
         var ext = Path.GetExtension(fileName ?? "").TrimStart('.').ToLowerInvariant();
         if (ext == "tga") settings.Format = MagickFormat.Tga;
 
+        // Keep the bytes: for PSD we read the blend modes straight from the file
+        using var buffer = new MemoryStream();
+        await stream.CopyToAsync(buffer);
+        var fileBytes = buffer.ToArray();
+
         using var images = new MagickImageCollection();
-        await images.ReadAsync(stream, settings);
+        images.Read(fileBytes, settings);
         if (images.Count == 0)
             throw new InvalidDataException("The file contains no images.");
 
@@ -91,12 +96,17 @@ public static class ImageFiles
         if (images[0].Format != MagickFormat.Psd || images.Count < 2)
             return LayeredImage.FromDocument(composite);
 
+        var blendKeys = PsdLayerRecords.ReadBlendKeys(fileBytes);
+        bool keysMatch = blendKeys.Count == images.Count - 1;
+
         var result = new LayeredImage();
         for (int i = 1; i < images.Count; i++)
         {
             using var layerImage = (MagickImage)images[i].Clone();
             var layer = ReadPsdLayer(layerImage, composite.Width, composite.Height, composite.Dpi, i);
-            if (layer != null) result.Layers.Add(layer);
+            if (layer == null) continue;
+            if (keysMatch) layer.Blend = FromBlendKey(blendKeys[i - 1]); // also right for hidden layers
+            result.Layers.Add(layer);
         }
 
         if (result.Layers.Count == 0) return LayeredImage.FromDocument(composite);
@@ -130,9 +140,60 @@ public static class ImageFiles
         {
             Name = string.IsNullOrWhiteSpace(image.Label) ? $"Layer {number}" : image.Label!,
             Visible = visible,
-            Opacity = opacity / 255.0
+            Opacity = opacity / 255.0,
+            Blend = FromComposite(image.Compose)
         };
     }
+
+    private static CompositeOperator ToComposite(BlendMode mode) => mode switch
+    {
+        BlendMode.Multiply => CompositeOperator.Multiply,
+        BlendMode.Screen => CompositeOperator.Screen,
+        BlendMode.Overlay => CompositeOperator.Overlay,
+        BlendMode.Darken => CompositeOperator.Darken,
+        BlendMode.Lighten => CompositeOperator.Lighten,
+        BlendMode.Add => CompositeOperator.LinearDodge,
+        BlendMode.Difference => CompositeOperator.Difference,
+        _ => CompositeOperator.Over
+    };
+
+    // The 4-letter codes PSD uses for blend modes
+    private static string BlendKey(BlendMode mode) => mode switch
+    {
+        BlendMode.Multiply => "mul ",
+        BlendMode.Screen => "scrn",
+        BlendMode.Overlay => "over",
+        BlendMode.Darken => "dark",
+        BlendMode.Lighten => "lite",
+        BlendMode.Add => "lddg",
+        BlendMode.Difference => "diff",
+        _ => "norm"
+    };
+
+    private static BlendMode FromBlendKey(string key) => key switch
+    {
+        "mul " => BlendMode.Multiply,
+        "scrn" => BlendMode.Screen,
+        "over" => BlendMode.Overlay,
+        "dark" => BlendMode.Darken,
+        "lite" => BlendMode.Lighten,
+        "lddg" => BlendMode.Add,
+        "diff" => BlendMode.Difference,
+        _ => BlendMode.Normal
+    };
+
+    // Modes we don't have yet (Soft Light, Color Dodge…) open as Normal
+    private static BlendMode FromComposite(CompositeOperator op) => op switch
+    {
+        CompositeOperator.Multiply => BlendMode.Multiply,
+        CompositeOperator.Screen => BlendMode.Screen,
+        CompositeOperator.Overlay => BlendMode.Overlay,
+        CompositeOperator.Darken => BlendMode.Darken,
+        CompositeOperator.Lighten => BlendMode.Lighten,
+        CompositeOperator.LinearDodge => BlendMode.Add,
+        CompositeOperator.Difference => BlendMode.Difference,
+        _ => BlendMode.Normal
+    };
 
     internal static PixelDocument ToDocument(MagickImage image)
     {
@@ -226,11 +287,16 @@ public static class ImageFiles
             var magick = FromDocument(copy);
             magick.Label = layer.Name;
             magick.SetArtifact("psd:layer.opacity", opacity.ToString());
-            if (!layer.Visible) magick.Compose = CompositeOperator.No; // marks the layer as hidden
+            // ImageMagick keeps the blend mode in Compose, but uses the same field for "hidden".
+            // The real blend keys are written into the file afterwards (see below)
+            magick.Compose = layer.Visible ? ToComposite(layer.Blend) : CompositeOperator.No;
             psd.Add(magick);
         }
 
-        await psd.WriteAsync(stream, MagickFormat.Psd);
+        // ImageMagick writes hidden layers as "Normal": put the real blend modes back into the file
+        var bytes = psd.ToByteArray(MagickFormat.Psd);
+        PsdLayerRecords.WriteBlendKeys(bytes, image.Layers.ConvertAll(l => BlendKey(l.Blend)));
+        await stream.WriteAsync(bytes);
     }
 
     // Many pictures in one PDF, one page each (used by Batch "combine into one PDF")
