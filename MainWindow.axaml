@@ -64,6 +64,7 @@
                                     ToolTip.Tip="Save the image or the selection as a new file, in any size and format (Ctrl+E)" />
                             <Button x:Name="BatchButton" Classes="ribbon" Content="Batch…"
                                     ToolTip.Tip="Convert many images at once (e.g. a folder of PSD to PNG)" />
+                            <Button x:Name="ShortcutsButton" Classes="ribbon" Content="Shortcuts…" />
                         </StackPanel>
                     </DockPanel>
                     <Border Classes="separator" />
@@ -157,9 +158,9 @@
                                     TickFrequency="1" IsSnapToTickEnabled="True" Margin="0,-10,0,-10" />
                             <StackPanel Orientation="Horizontal" Spacing="10">
                                 <CheckBox x:Name="LayersBox" Content="Layers (F7)" Foreground="White" IsChecked="True"
-                                          ToolTip.Tip="Show or hide the Layers panel on the right" />
+                                          ToolTip.Tip="Show or hide the Layers panel on the right (F7 or Ctrl+Shift+L)" />
                                 <CheckBox x:Name="HistoryBox" Content="History (F8)" Foreground="White" IsChecked="True"
-                                          ToolTip.Tip="Show or hide the History panel on the right" />
+                                          ToolTip.Tip="Show or hide the History panel on the right (F8 or Ctrl+Shift+H)" />
                             </StackPanel>
                             <CheckBox x:Name="GridBox" Content="Pixel grid" Foreground="White"
                                       ToolTip.Tip="Lines between pixels (shown from zoom 4x)" />
@@ -249,7 +250,7 @@
         <Border x:Name="LayersHost" DockPanel.Dock="Right" Width="250" Background="#1E1E1E"
                 BorderBrush="#3C3C3C" BorderThickness="1,0,0,0" />
 
-        <Border DockPanel.Dock="Left" Width="230" Background="#1E1E1E">
+        <Border x:Name="LeftPanel" DockPanel.Dock="Left" Width="230" Background="#1E1E1E">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
                 <StackPanel Spacing="10" Margin="10">
 
@@ -335,6 +336,11 @@
                     <ComboBox x:Name="UndoMemoryBox" HorizontalAlignment="Stretch" />
                     <TextBlock x:Name="UndoInfo" Foreground="#AAAAAA" FontSize="11"
                                TextWrapping="Wrap" />
+
+                    <!-- Screen layout: compact for small laptop screens, full for big monitors -->
+                    <TextBlock Text="Screen layout" FontWeight="Bold" Foreground="White" Margin="0,10,0,0" />
+                    <ComboBox x:Name="LayoutBox" HorizontalAlignment="Stretch" />
+                    <TextBlock x:Name="LayoutInfo" Foreground="#AAAAAA" FontSize="11" TextWrapping="Wrap" />
                 </StackPanel>
             </ScrollViewer>
         </Border>

@@ -10,6 +10,7 @@ using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using PaintShifter.Commands;
 using PaintShifter.Controls;
 using PaintShifter.Dialogs;
 using PaintShifter.Drawing;
@@ -150,26 +151,14 @@ public partial class MainWindow : Window
         SetImage(LayeredImage.FromDocument(new PixelDocument(64, 64) { Dpi = SelectedDpi }), null);
         UpdateSaveFolderText();
 
-        // File buttons
-        NewButton.Click += async (_, _) => await NewDocumentAsync();
-        OpenButton.Click += async (_, _) => await OpenAsync();
-        SaveButton.Click += async (_, _) => await SaveAsync();
-        SaveAsButton.Click += async (_, _) => await SaveAsAsync();
+        // All actions (buttons + keyboard) come from the command registry
+        BuildCommands();
 
         // Settings buttons
         ChangeFolderButton.Click += async (_, _) => await ChangeSaveFolderAsync();
         OpenFolderButton.Click += (_, _) => OpenInExplorer(_settings.SaveFolder);
 
         // Tool buttons
-        PencilButton.Click += (_, _) => SetTool(ToolType.Pencil);
-        EraserButton.Click += (_, _) => SetTool(ToolType.Eraser);
-        FillButton.Click += (_, _) => SetTool(ToolType.Fill);
-        PickerButton.Click += (_, _) => SetTool(ToolType.Picker);
-        LineButton.Click += (_, _) => SetTool(ToolType.Line);
-        RectButton.Click += (_, _) => SetTool(ToolType.Rectangle);
-        EllipseButton.Click += (_, _) => SetTool(ToolType.Ellipse);
-        TriangleButton.Click += (_, _) => SetTool(ToolType.Triangle);
-        TextButton.Click += (_, _) => SetTool(ToolType.Text);
 
         // Outline / Fill for shapes
         ShapeModeBox.SelectedIndex = 0;
@@ -183,8 +172,6 @@ public partial class MainWindow : Window
         Surface.DocumentChanged += () => SetDirty(true);
 
         // Undo / redo buttons
-        UndoButton.Click += (_, _) => Surface.Undo();
-        RedoButton.Click += (_, _) => Surface.Redo();
 
         // Brush size: listen directly to the Value property (works for arrows, typing and mouse wheel)
         SizeBox.PropertyChanged += (_, e) =>
@@ -218,13 +205,9 @@ public partial class MainWindow : Window
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
 
         // Zoom tool
-        ZoomToolButton.Click += (_, _) => SetTool(ToolType.Zoom);
         Surface.ZoomClickRequested += (point, direction) =>
             ZoomAround(NextZoomStep(Surface.Zoom, direction), point, Surface.TranslatePoint(point, CanvasScroller) ?? point);
         Surface.ZoomRectRequested += ZoomToRect;
-        FitButton.Click += (_, _) => ZoomToFit();
-        ActualSizeButton.Click += (_, _) => ZoomAround(1, new Point(Surface.Bounds.Width / 2, Surface.Bounds.Height / 2),
-            new Point(CanvasScroller.Viewport.Width / 2, CanvasScroller.Viewport.Height / 2));
 
         // Middle mouse button (press the wheel) + drag = move around the image
         CanvasScroller.AddHandler(PointerPressedEvent, (_, e) =>
@@ -801,17 +784,7 @@ public partial class MainWindow : Window
 
     private void SetupImageAndSelection()
     {
-        SelectButton.Click += (_, _) => SetTool(ToolType.Select);
 
-        RotateLeftButton.Click += (_, _) => TransformImage(ImageOps.RotateLeft, "Rotate left");
-        RotateRightButton.Click += (_, _) => TransformImage(ImageOps.RotateRight, "Rotate right");
-        FlipHButton.Click += (_, _) => TransformImage(ImageOps.FlipHorizontal, "Flip horizontal");
-        FlipVButton.Click += (_, _) => TransformImage(ImageOps.FlipVertical, "Flip vertical");
-        ResizeButton.Click += async (_, _) => await SizeOrExportAsync();
-        ExportButton.Click += async (_, _) => await SizeOrExportAsync();
-        CropButton.Click += (_, _) => CropToSelection();
-        BatchButton.Click += async (_, _) =>
-            await new BatchWindow(_settings.StartFolder).ShowDialog(this);
 
         GridBox.IsCheckedChanged += (_, _) => Surface.ShowGrid = GridBox.IsChecked == true;
 
@@ -824,7 +797,7 @@ public partial class MainWindow : Window
             Background = new SolidColorBrush(Color.Parse("#3C3C3C")),
             ResizeDirection = GridResizeDirection.Rows
         };
-        var rightColumn = new Grid { RowDefinitions = new RowDefinitions("*,Auto,190") };
+        var rightColumn = _rightColumn;
         Grid.SetRow(layers, 0);
         Grid.SetRow(splitter, 1);
         Grid.SetRow(history, 2);
@@ -842,7 +815,7 @@ public partial class MainWindow : Window
             // Only History: let it use the whole height
             rightColumn.RowDefinitions[0].Height = showLayers ? GridLength.Star : new GridLength(0);
             rightColumn.RowDefinitions[2].Height = !showHistory ? new GridLength(0)
-                : showLayers ? new GridLength(190) : GridLength.Star;
+                : showLayers ? new GridLength(_historyHeight) : GridLength.Star;
             LayersHost.IsVisible = showLayers || showHistory;
             _settings.LayersPanelOpen = showLayers;
             _settings.HistoryPanelOpen = showHistory;
@@ -856,6 +829,8 @@ public partial class MainWindow : Window
         LayersBox.IsCheckedChanged += (_, _) => UpdateRightSide();
         HistoryBox.IsCheckedChanged += (_, _) => UpdateRightSide();
         UpdateRightSide();
+        _updateRightSide = UpdateRightSide;
+        SetupLayout();
         Surface.LayersChanged += UpdateStatusBar;
         Surface.HistoryChanged += UpdateUndoInfo;
         Surface.Hint += message => StatusText.Text = message;
@@ -1526,60 +1501,214 @@ public partial class MainWindow : Window
     protected override async void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
-        if (e.Source is TextBox) return; // don't trigger while typing in a text field
+        if (e.Handled) return; // e.g. a text box already used Ctrl+C / Ctrl+Z itself
 
-        if (e.Key == Key.Escape)
+        // While typing in a text field, plain keys are letters - only Ctrl/Alt shortcuts and F1–F12 work
+        if (e.Source is TextBox)
         {
-            ChangeColorButton.IsChecked = false;
-            Surface.ClearSelection();
-            return;
+            bool withCtrlOrAlt = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Alt)) != 0;
+            bool functionKey = e.Key is >= Key.F1 and <= Key.F12;
+            if (!withCtrlOrAlt && !functionKey) return;
         }
 
-        if (e.Key == Key.Enter) { Surface.ClearSelection(); return; } // place a pasted / moved piece
-        if (e.Key == Key.F7) { LayersBox.IsChecked = LayersBox.IsChecked != true; return; }
-        if (e.Key == Key.F8) { HistoryBox.IsChecked = HistoryBox.IsChecked != true; return; }
-        if (e.Key == Key.Delete) { Surface.DeleteSelection(); return; }
+        await _commands.TryHandleAsync(e);
+    }
 
-        bool ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control);
-        bool shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+    // ---------- Screen layout: compact on small (laptop) screens, full on big monitors ----------
 
-        if (ctrl)
+    private readonly Grid _rightColumn = new() { RowDefinitions = new RowDefinitions("*,Auto,190") };
+    private double _historyHeight = 190;
+    private Action? _updateRightSide;
+    private bool _compact;
+    private bool _layoutApplied;
+
+    private static readonly string[] LayoutChoices = { "Auto (by window size)", "Compact (small screens)", "Full (big screens)" };
+
+    private void SetupLayout()
+    {
+        foreach (var choice in LayoutChoices) LayoutBox.Items.Add(choice);
+        LayoutBox.SelectedIndex = Math.Clamp(_settings.LayoutMode, 0, 2);
+        LayoutBox.SelectionChanged += (_, _) =>
         {
-            switch (e.Key)
-            {
-                case Key.Z: Surface.Undo(); break;
-                case Key.D0: case Key.NumPad0: ZoomToFit(); break;
-                case Key.D1: case Key.NumPad1:
-                    ZoomAround(1, new Point(Surface.Bounds.Width / 2, Surface.Bounds.Height / 2),
-                        new Point(CanvasScroller.Viewport.Width / 2, CanvasScroller.Viewport.Height / 2));
-                    break;
-                case Key.Y: Surface.Redo(); break;
-                case Key.N when shift: Surface.AddLayer(); break;
-                case Key.N: await NewDocumentAsync(); break;
-                case Key.J: Surface.DuplicateLayer(); break;
-                case Key.C: await CopyAsync(); break;
-                case Key.W: await SizeOrExportAsync(); break;
-                case Key.E: await SizeOrExportAsync(); break;
-                case Key.X: await CutAsync(); break;
-                case Key.V: await PasteAsync(); break;
-                case Key.A: SetTool(ToolType.Select); Surface.SelectAll(); break;
-                case Key.O: await OpenAsync(); break;
-                case Key.S when shift: await SaveAsAsync(); break;
-                case Key.S: await SaveAsync(); break;
-            }
-            return;
-        }
+            _settings.LayoutMode = Math.Max(0, LayoutBox.SelectedIndex);
+            _settings.Save();
+            ApplyLayout();
+        };
+        ToolTip.SetTip(LayoutBox, "Auto picks Compact when the window is small (e.g. a laptop screen) and Full on a big monitor");
 
-        if (e.Key == Key.B) SetTool(ToolType.Pencil);
-        if (e.Key == Key.E) SetTool(ToolType.Eraser);
-        if (e.Key == Key.G) SetTool(ToolType.Fill);
-        if (e.Key == Key.I) SetTool(ToolType.Picker);
-        if (e.Key == Key.L) SetTool(ToolType.Line);
-        if (e.Key == Key.R) SetTool(ToolType.Rectangle);
-        if (e.Key == Key.O) SetTool(ToolType.Ellipse);
-        if (e.Key == Key.T) SetTool(ToolType.Triangle);
-        if (e.Key == Key.A) SetTool(ToolType.Text);
-        if (e.Key == Key.Z) SetTool(ToolType.Zoom);
-        if (e.Key == Key.S) SetTool(ToolType.Select);
+        // Auto follows the window: drag it from the laptop to the big screen and it switches
+        SizeChanged += (_, _) => ApplyLayout();
+        ApplyLayout();
+    }
+
+    private void ApplyLayout()
+    {
+        var size = ClientSize;
+        bool small = size.Height < 820 || size.Width < 1400;
+        bool compact = _settings.LayoutMode switch { 1 => true, 2 => false, _ => small };
+
+        LayoutInfo.Text = $"Now: {(compact ? "compact" : "full")} · window {size.Width:0} × {size.Height:0}";
+        if (compact == _compact && _layoutApplied) return;
+        _layoutApplied = true;
+        _compact = compact;
+
+        // Compact: narrower side panels and a lower History panel, so the drawing gets more room
+        LeftPanel.Width = 230; // the size boxes need this width
+        LayersHost.Width = compact ? 225 : 250;
+        _historyHeight = compact ? 150 : 190;
+        _updateRightSide?.Invoke();
+    }
+
+    // ---------- Commands: every action, its name and its keyboard shortcut ----------
+
+    private readonly CommandRegistry _commands = new();
+
+    private static Shortcut Key1(Key key) => new(key);
+    private static Shortcut Ctrl(Key key) => new(key, KeyModifiers.Control);
+    private static Shortcut CtrlShift(Key key) => new(key, KeyModifiers.Control | KeyModifiers.Shift);
+
+    private void BuildCommands()
+    {
+        var c = _commands;
+        var centre = () => (new Point(Surface.Bounds.Width / 2, Surface.Bounds.Height / 2),
+                            new Point(CanvasScroller.Viewport.Width / 2, CanvasScroller.Viewport.Height / 2));
+
+        // File
+        c.Add("File", "file.new", "New image", NewDocumentAsync, "Uses the size under New Document", Ctrl(Key.N));
+        c.Add("File", "file.open", "Open…", OpenAsync, "Images, PSD with layers, PDF pages", Ctrl(Key.O));
+        c.Add("File", "file.save", "Save", async () => await SaveAsync(), "", Ctrl(Key.S));
+        c.Add("File", "file.saveas", "Save As…", async () => await SaveAsAsync(), "Choose name and format", CtrlShift(Key.S));
+        c.Add("File", "file.export", "Export…", SizeOrExportAsync, "Save a copy in any size and format", Ctrl(Key.E));
+        c.Add("File", "file.batch", "Batch convert…", () => new BatchWindow(_settings.StartFolder).ShowDialog(this),
+            "Convert many images at once");
+
+        // Edit
+        c.Add("Edit", "edit.undo", "Undo", Surface.Undo, "", Ctrl(Key.Z));
+        c.Add("Edit", "edit.redo", "Redo", Surface.Redo, "", Ctrl(Key.Y), CtrlShift(Key.Z));
+        c.Add("Edit", "edit.copy", "Copy", CopyAsync, "The selection, or the whole layer", Ctrl(Key.C));
+        c.Add("Edit", "edit.cut", "Cut", CutAsync, "", Ctrl(Key.X));
+        c.Add("Edit", "edit.paste", "Paste", PasteAsync, "Also screenshots from Windows", Ctrl(Key.V));
+        c.Add("Edit", "edit.selectall", "Select all", () => { SetTool(ToolType.Select); Surface.SelectAll(); }, "", Ctrl(Key.A));
+        c.Add("Edit", "edit.delete", "Delete selection", Surface.DeleteSelection, "Makes the selected area transparent", Key1(Key.Delete));
+        c.Add("Edit", "edit.place", "Place / deselect", Surface.ClearSelection, "Drops a pasted or moved piece", Key1(Key.Enter));
+        c.Add("Edit", "edit.escape", "Cancel", () => { ChangeColorButton.IsChecked = false; Surface.ClearSelection(); },
+            "Closes the colour picker, removes the selection", Key1(Key.Escape));
+
+        // Tools
+        void Tool(string id, string name, ToolType tool, Key key, string description = "") =>
+            c.Add("Tools", id, name, () => SetTool(tool), description, Key1(key));
+        Tool("tool.pencil", "Pencil", ToolType.Pencil, Key.B, "Right mouse button erases");
+        Tool("tool.eraser", "Eraser", ToolType.Eraser, Key.E);
+        Tool("tool.fill", "Fill", ToolType.Fill, Key.G);
+        Tool("tool.picker", "Colour picker", ToolType.Picker, Key.I);
+        Tool("tool.text", "Text", ToolType.Text, Key.A);
+        Tool("tool.zoom", "Zoom tool", ToolType.Zoom, Key.Z, "Drag a box to zoom in, right-click to zoom out");
+        Tool("tool.select", "Select", ToolType.Select, Key.S, "Drag to select, drag inside to move");
+        Tool("tool.line", "Line", ToolType.Line, Key.L, "Shift = straight angles");
+        Tool("tool.rectangle", "Rectangle", ToolType.Rectangle, Key.R, "Shift = square");
+        Tool("tool.ellipse", "Ellipse", ToolType.Ellipse, Key.O, "Shift = circle");
+        Tool("tool.triangle", "Triangle", ToolType.Triangle, Key.T);
+
+        // Image
+        c.Add("Image", "image.size", "Size…", SizeOrExportAsync, "Screen, icon and sprite sizes, ×2 ×3 ×4", Ctrl(Key.W));
+        c.Add("Image", "image.rotateleft", "Rotate left", () => TransformImage(ImageOps.RotateLeft, "Rotate left"));
+        c.Add("Image", "image.rotateright", "Rotate right", () => TransformImage(ImageOps.RotateRight, "Rotate right"));
+        c.Add("Image", "image.fliph", "Flip horizontal", () => TransformImage(ImageOps.FlipHorizontal, "Flip horizontal"));
+        c.Add("Image", "image.flipv", "Flip vertical", () => TransformImage(ImageOps.FlipVertical, "Flip vertical"));
+        c.Add("Image", "image.crop", "Crop to selection", CropToSelection, "", CtrlShift(Key.X));
+
+        // Layers
+        c.Add("Layers", "layer.new", "New layer", Surface.AddLayer, "", CtrlShift(Key.N));
+        c.Add("Layers", "layer.duplicate", "Duplicate layer", Surface.DuplicateLayer, "", Ctrl(Key.J));
+        c.Add("Layers", "layer.delete", "Delete layer", Surface.DeleteLayer);
+        c.Add("Layers", "layer.up", "Move layer up", () => Surface.MoveLayer(+1));
+        c.Add("Layers", "layer.down", "Move layer down", () => Surface.MoveLayer(-1));
+        c.Add("Layers", "layer.merge", "Merge down", Surface.MergeDown);
+        c.Add("Layers", "layer.flatten", "Flatten image", Surface.FlattenImage);
+
+        // View
+        c.Add("View", "view.fit", "Zoom to fit", ZoomToFit, "", Ctrl(Key.D0), Ctrl(Key.NumPad0));
+        c.Add("View", "view.100", "Zoom 100%", () => { var (a, b) = centre(); ZoomAround(1, a, b); }, "", Ctrl(Key.D1), Ctrl(Key.NumPad1));
+        c.Add("View", "view.grid", "Pixel grid on / off", () => GridBox.IsChecked = GridBox.IsChecked != true, "From zoom 4x", Ctrl(Key.G));
+        c.Add("View", "view.layers", "Layers panel", () => LayersBox.IsChecked = LayersBox.IsChecked != true, "", Key1(Key.F7), CtrlShift(Key.L));
+        c.Add("View", "view.history", "History panel", () => HistoryBox.IsChecked = HistoryBox.IsChecked != true, "", Key1(Key.F8), CtrlShift(Key.H));
+        c.Add("View", "view.shortcuts", "Keyboard shortcuts", () => new ShortcutsWindow(_commands).ShowDialog(this), "List of all shortcuts", Key1(Key.F1), CtrlShift(Key.K));
+
+        // Buttons run the same commands, and their tooltips show the shortcut
+        Bind(NewButton, "file.new");
+        Bind(OpenButton, "file.open");
+        Bind(SaveButton, "file.save");
+        Bind(SaveAsButton, "file.saveas");
+        Bind(ExportButton, "file.export");
+        Bind(BatchButton, "file.batch");
+        Bind(UndoButton, "edit.undo");
+        Bind(RedoButton, "edit.redo");
+        Bind(PencilButton, "tool.pencil");
+        Bind(EraserButton, "tool.eraser");
+        Bind(FillButton, "tool.fill");
+        Bind(PickerButton, "tool.picker");
+        Bind(TextButton, "tool.text");
+        Bind(ZoomToolButton, "tool.zoom");
+        Bind(SelectButton, "tool.select");
+        Bind(LineButton, "tool.line");
+        Bind(RectButton, "tool.rectangle");
+        Bind(EllipseButton, "tool.ellipse");
+        Bind(TriangleButton, "tool.triangle");
+        Bind(ResizeButton, "image.size");
+        Bind(RotateLeftButton, "image.rotateleft");
+        Bind(RotateRightButton, "image.rotateright");
+        Bind(FlipHButton, "image.fliph");
+        Bind(FlipVButton, "image.flipv");
+        Bind(CropButton, "image.crop");
+        Bind(FitButton, "view.fit");
+        Bind(ActualSizeButton, "view.100");
+        Bind(ShortcutsButton, "view.shortcuts");
+
+        // The user's own shortcuts: load them, and save + refresh tooltips when they change
+        c.LoadCustomShortcuts(_settings.CustomShortcuts);
+        UpdateTooltips();
+        c.ShortcutsChanged += () =>
+        {
+            _settings.CustomShortcuts = c.CustomShortcuts();
+            _settings.Save();
+            UpdateTooltips();
+        };
+    }
+
+    private readonly List<(Button Button, AppCommand Command, string BaseTip, string? BaseLabel)> _boundButtons = new();
+
+    private void UpdateTooltips()
+    {
+        foreach (var (button, command, baseTip, baseLabel) in _boundButtons)
+        {
+            var shortcut = command.ShortcutText;
+            ToolTip.SetTip(button, shortcut.Length > 0 ? $"{baseTip} ({shortcut})" : baseTip);
+
+            // Labels like "Pencil (B)" show the first shortcut
+            if (baseLabel != null)
+                button.Content = command.Shortcuts.Length > 0 ? $"{baseLabel} ({command.Shortcuts[0]})" : baseLabel;
+        }
+    }
+
+    // Button click -> command, tooltip = "Name (shortcut)" or the existing tip + shortcut
+    private void Bind(Button button, string id)
+    {
+        var command = _commands.Get(id);
+        button.Click += async (_, _) => await command.Run();
+
+        // Base tip without the shortcut (the shortcut is added by UpdateTooltips, it can change)
+        var tip = (ToolTip.GetTip(button) as string)?.Trim();
+        bool onlyShortcut = tip != null && command.DefaultShortcuts.Any(s => s.ToString() == tip);
+        if (string.IsNullOrEmpty(tip) || onlyShortcut)
+            tip = command.Description.Length > 0 ? $"{command.Name} – {command.Description}" : command.Name;
+        foreach (var s in command.DefaultShortcuts) tip = tip.Replace($" ({s})", "");
+
+        // A label that ends with the shortcut, e.g. "Pencil (B)": remember the part before it
+        string? baseLabel = null;
+        if (button.Content is string label)
+            foreach (var s in command.DefaultShortcuts)
+                if (label.EndsWith($" ({s})")) baseLabel = label[..^($" ({s})".Length)];
+
+        _boundButtons.Add((button, command, tip, baseLabel));
     }
 }

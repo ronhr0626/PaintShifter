@@ -28,6 +28,12 @@ public class AppSettings
     // Whether the Layers panel on the right is shown
     public bool LayersPanelOpen { get; set; } = true;
 
+    // Keyboard shortcuts the user changed: command id -> keys ("Control, Shift|N")
+    public Dictionary<string, string[]> CustomShortcuts { get; set; } = new();
+
+    // Screen layout: 0 = Auto (by window size), 1 = Compact, 2 = Full
+    public int LayoutMode { get; set; }
+
     // Whether the History panel (below Layers) is shown
     public bool HistoryPanelOpen { get; set; } = true;
 
