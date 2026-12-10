@@ -828,6 +828,7 @@ public partial class MainWindow : Window
             _settings.Save();
         };
         Surface.LayersChanged += UpdateStatusBar;
+        Surface.HistoryChanged += UpdateUndoInfo;
         Surface.Hint += message => StatusText.Text = message;
 
         // Status bar follows the mouse, the selection and the image size
@@ -928,17 +929,20 @@ public partial class MainWindow : Window
 
         if (result.Action == SizeAction.Export)
         {
-            if (!await ExportAsync(converted)) return; // cancelled or failed
-            if (converted == doc) return;           // same size: nothing to change on screen
+            var exported = await ExportAsync(converted);
+            if (exported == null) return; // cancelled or failed
 
-            // Ask if the image on screen should get the new size too
-            bool change = await new QuestionDialog(
-                    $"Exported {converted.Width} × {converted.Height} px.",
-                    $"Do you also want to change the image on the screen to {converted.Width} × {converted.Height}? " +
-                    "You can undo it with Ctrl+Z.",
-                    "Yes, change it too", "No, just save")
-                .ShowDialog<bool>(this);
-            if (!change) return;
+            // What next? Change the screen too, show the new file, or just keep it
+            bool sameSize = converted.Width == doc.Width && converted.Height == doc.Height && sel == null;
+            int next = await new QuestionDialog(
+                    $"Exported {Path.GetFileName(exported)} ({converted.Width} × {converted.Height} px)",
+                    $"Saved in: {Path.GetDirectoryName(exported)}" +
+                    (sameSize ? "" : $"\n\nDo you also want to change the image on the screen to {converted.Width} × {converted.Height}? You can undo it with Ctrl+Z."),
+                    sameSize ? "OK" : "Change image too", "Just save", "Show in folder")
+                .ShowDialog<int?>(this) ?? 2; // closed with X = just save
+
+            if (next == 1) ShowInExplorer(exported);
+            if (next != 0 || sameSize) return;
         }
 
         if (converted == doc) return; // nothing changed
@@ -954,7 +958,8 @@ public partial class MainWindow : Window
     }
 
     // Saves a picture as a new file without touching the open image or its file name
-    private async Task<bool> ExportAsync(PixelDocument picture)
+    // Returns the path of the new file, or null if cancelled / failed
+    private async Task<string?> ExportAsync(PixelDocument picture)
     {
         var types = ImageFiles.SaveFormats
             .Select(f => new FilePickerFileType(f.Name) { Patterns = f.Extensions.Select(e => "*." + e).ToList() })
@@ -972,7 +977,7 @@ public partial class MainWindow : Window
         });
 
         var path = file?.TryGetLocalPath();
-        if (path == null) return false;
+        if (path == null) return null;
         if (string.IsNullOrEmpty(Path.GetExtension(path))) path += ".png";
 
         try
@@ -981,13 +986,13 @@ public partial class MainWindow : Window
             await using (var stream = File.Create(path))
                 await ImageFiles.SaveAsync(picture, stream, format);
             RememberFolder(path);
-            StatusText.Text = $"Exported {Path.GetFileName(path)} ({picture.Width} × {picture.Height})";
-            return true;
+            StatusText.Text = $"Exported to {path}";
+            return path;
         }
         catch (Exception ex)
         {
             StatusText.Text = $"Could not export: {ex.Message}";
-            return false;
+            return null;
         }
     }
 
@@ -1074,6 +1079,22 @@ public partial class MainWindow : Window
         StatusText.Text = $"Pasted {piece.Width} × {piece.Height} px – drag it to move, click outside to place it";
     }
 
+    // Opens Explorer with the file selected (other systems: just the folder)
+    private void ShowInExplorer(string file)
+    {
+        try
+        {
+            if (OperatingSystem.IsWindows())
+                Process.Start("explorer.exe", $"/select,\"{file}\"");
+            else
+                OpenInExplorer(Path.GetDirectoryName(file)!);
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = $"Could not open the folder: {ex.Message}";
+        }
+    }
+
     // ---------- Save folder setting ----------
 
     private void UpdateSaveFolderText() => SaveFolderText.Text = _settings.SaveFolder;
@@ -1153,19 +1174,36 @@ public partial class MainWindow : Window
 
         bool tooMuch = preset.RamGb > _ramGb * 1.1;
 
-        // Steps for the current image + hints for common image sizes
-        long current = StepsFor(preset.Bytes, doc.Width, doc.Height);
-        long fullHd = StepsFor(preset.Bytes, 1920, 1080);
-        long uhd4k = StepsFor(preset.Bytes, 3840, 2160);
-        long photo = StepsFor(preset.Bytes, 4000, 3000);
+        _undoTooMuch = tooMuch;
+        UpdateUndoInfo();
+    }
+
+    private bool _undoTooMuch;
+
+    private static string UsedText(long bytes) =>
+        bytes < 1024 * 1024 ? $"{Math.Max(0, bytes) / 1024.0:0} KB" : $"{bytes / (1024.0 * 1024):0.#} MB";
+
+    private static string SizeText(long bytes) =>
+        bytes >= 1024L * 1024 * 1024 ? $"{bytes / (1024.0 * 1024 * 1024):0.#} GB" : $"{bytes / (1024.0 * 1024):0} MB";
+
+    // Live undo info: what is saved now, and the worst case (every step changes the whole image)
+    private void UpdateUndoInfo()
+    {
+        int index = UndoMemoryBox.SelectedIndex;
+        var image = Surface.Image;
+        if (index < 0 || image == null) return;
+        var preset = UndoPresets[index];
+        var history = Surface.History;
+
+        long worst = StepsFor(preset.Bytes, image.Width, image.Height);
 
         UndoInfo.Text =
             $"This PC: {_ramGb:0} GB RAM\n" +
-            $"This image ({doc.Width}×{doc.Height}): ≈ {current:N0} steps\n" +
-            $"Full HD: ≈ {fullHd:N0} · 4K: ≈ {uhd4k:N0} · Photo 12 MP: ≈ {photo:N0}" +
-            (tooMuch ? "\nWarning: more than this PC is made for" : "");
+            $"Saved now: {history.UndoCount:N0} {(history.UndoCount == 1 ? "step" : "steps")} · {UsedText(history.UsedBytes)} of {SizeText(preset.Bytes)}\n" +
+            $"Room for at least ≈ {worst:N0} big steps. Small strokes only store the changed area, so many more fit." +
+            (_undoTooMuch ? "\nWarning: more than this PC is made for" : "");
 
-        UndoInfo.Foreground = tooMuch ? Brushes.Orange : new SolidColorBrush(Color.Parse("#AAAAAA"));
+        UndoInfo.Foreground = _undoTooMuch ? Brushes.Orange : new SolidColorBrush(Color.Parse("#AAAAAA"));
     }
 
     // ---------- Palette and tools ----------

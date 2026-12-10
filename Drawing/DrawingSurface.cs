@@ -59,6 +59,7 @@ public class DrawingSurface : Control, ICustomHitTest
     public event Action? SelectionChanged;                  // selection made, moved or removed
     public event Action? LayersChanged;                     // layers added, removed, moved, renamed, hidden…
     public event Action<string>? Hint;                      // short message for the status line
+    public event Action? HistoryChanged;                    // undo steps added or used
 
     // ---------- Shapes and zoom box ----------
 
@@ -100,11 +101,13 @@ public class DrawingSurface : Control, ICustomHitTest
         set
         {
             _image = value;
+            _editPending = false;
             _bitmap = null; // new size -> new bitmap
             _composite = null;
             _previewBase = null;
             ClearSelectionState();
             History.Clear();
+            HistoryChanged?.Invoke();
             UpdateSize();
             Refresh();
             LayersChanged?.Invoke();
@@ -220,17 +223,102 @@ public class DrawingSurface : Control, ICustomHitTest
             img.Layers.Select(l => new LayerState(l.Id, l.Name, l.Visible, l.Opacity, (byte[])l.Pixels.Pixels.Clone())).ToArray());
     }
 
+    // Every undo step goes through here, so a drawing step in progress is always saved first
+    private void Push(Snapshot snapshot)
+    {
+        FinishLayerEdit();
+        History.PushSnapshot(snapshot);
+        HistoryChanged?.Invoke();
+    }
+
     // Before drawing on the active layer
-    private void PushActivePixels() => History.PushSnapshot(TakeLayerPixels(_image!.Active));
+    private void PushActivePixels() => BeginLayerEdit();
 
     // Before adding / removing / moving layers or changing the image size
-    private void PushWholeImage() => History.PushSnapshot(TakeImage());
+    private void PushWholeImage() => Push(TakeImage());
+
+    // ---------- Drawing steps: only the changed area is kept ----------
+    // When an edit starts we copy the layer once (into a buffer that is reused).
+    // When it ends we compare and store only the rectangle that really changed.
+
+    private byte[]? _editBase;
+    private Guid _editLayer;
+    private bool _editPending;
+
+    private void BeginLayerEdit()
+    {
+        FinishLayerEdit();
+        var layer = _image!.Active;
+        var px = layer.Pixels.Pixels;
+        if (_editBase == null || _editBase.Length != px.Length) _editBase = new byte[px.Length];
+        Buffer.BlockCopy(px, 0, _editBase, 0, px.Length);
+        _editLayer = layer.Id;
+        _editPending = true;
+    }
+
+    // Stores the finished edit as one undo step (nothing if no pixel changed)
+    public void FinishLayerEdit()
+    {
+        if (!_editPending) return;
+        _editPending = false;
+        if (_image?.Find(_editLayer) is not { } layer || _editBase == null) return;
+
+        var snap = RegionDiff(layer, _editBase);
+        if (snap == null) return;
+        History.PushSnapshot(snap);
+        HistoryChanged?.Invoke();
+    }
+
+    // The smallest rectangle where 'before' and the layer differ, with the old pixels in it
+    private static LayerRegionSnapshot? RegionDiff(Layer layer, byte[] before)
+    {
+        var doc = layer.Pixels;
+        int w = doc.Width, h = doc.Height;
+        var oldPx = MemoryMarshal.Cast<byte, uint>(before.AsSpan());
+        var newPx = MemoryMarshal.Cast<byte, uint>(doc.Pixels.AsSpan());
+
+        int top = -1, bottom = -1, left = w, right = -1;
+        for (int y = 0; y < h; y++)
+        {
+            var a = oldPx.Slice(y * w, w);
+            var b = newPx.Slice(y * w, w);
+            if (a.SequenceEqual(b)) continue;
+
+            if (top < 0) top = y;
+            bottom = y;
+            int first = a.CommonPrefixLength(b);
+            int last = w - 1;
+            while (last > first && a[last] == b[last]) last--;
+            left = Math.Min(left, first);
+            right = Math.Max(right, last);
+        }
+        if (top < 0) return null; // nothing changed
+
+        int rw = right - left + 1, rh = bottom - top + 1;
+        return new LayerRegionSnapshot(layer.Id, left, top, rw, rh, CopyRegion(before, w, left, top, rw, rh));
+    }
+
+    private static byte[] CopyRegion(byte[] src, int srcWidth, int x, int y, int w, int h)
+    {
+        var region = new byte[w * h * 4];
+        for (int row = 0; row < h; row++)
+            Buffer.BlockCopy(src, ((y + row) * srcWidth + x) * 4, region, row * w * 4, w * 4);
+        return region;
+    }
+
+    private static void PasteRegion(byte[] dst, int dstWidth, int x, int y, int w, int h, byte[] region)
+    {
+        for (int row = 0; row < h; row++)
+            Buffer.BlockCopy(region, row * w * 4, dst, ((y + row) * dstWidth + x) * 4, w * 4);
+    }
 
     // The current state of the same kind as 'snap' (so redo can come back)
     private Snapshot CaptureLike(Snapshot snap)
     {
         switch (snap)
         {
+            case LayerRegionSnapshot r when _image!.Find(r.LayerId) is { } layer:
+                return r with { Pixels = CopyRegion(layer.Pixels.Pixels, layer.Pixels.Width, r.X, r.Y, r.Width, r.Height) };
             case LayerPixelsSnapshot p when _image!.Find(p.LayerId) is { } layer:
                 return TakeLayerPixels(layer);
             case LayerPropsSnapshot p when _image!.Find(p.LayerId) is { } layer:
@@ -246,6 +334,10 @@ public class DrawingSurface : Control, ICustomHitTest
 
         switch (snap)
         {
+            case LayerRegionSnapshot r when _image.Find(r.LayerId) is { } layer:
+                PasteRegion(layer.Pixels.Pixels, layer.Pixels.Width, r.X, r.Y, r.Width, r.Height, r.Pixels);
+                break;
+
             case LayerPixelsSnapshot p when _image.Find(p.LayerId) is { } layer:
                 Array.Copy(p.Pixels, layer.Pixels.Pixels, p.Pixels.Length);
                 break;
@@ -307,8 +399,10 @@ public class DrawingSurface : Control, ICustomHitTest
         CancelPreview(); // a half-finished text preview is thrown away first
         DropFloating();
         if (_image == null) return;
+        FinishLayerEdit();
 
         var snap = History.Undo(CaptureLike);
+        HistoryChanged?.Invoke();
         if (snap == null) return;
         ApplySnapshot(snap);
         ClearSelection();
@@ -320,8 +414,10 @@ public class DrawingSurface : Control, ICustomHitTest
     {
         DropFloating();
         if (_image == null) return;
+        FinishLayerEdit();
 
         var snap = History.Redo(CaptureLike);
+        HistoryChanged?.Invoke();
         if (snap == null) return;
         ApplySnapshot(snap);
         ClearSelection();
@@ -355,7 +451,8 @@ public class DrawingSurface : Control, ICustomHitTest
     public void CommitPreview()
     {
         if (_previewBase == null) return;
-        History.PushSnapshot(_previewBase);
+        if (_image?.Find(_previewBase.LayerId) is { } layer && RegionDiff(layer, _previewBase.Pixels) is { } snap)
+            Push(snap);
         _previewBase = null;
         DocumentChanged?.Invoke();
         LayersChanged?.Invoke(); // thumbnail
@@ -478,7 +575,7 @@ public class DrawingSurface : Control, ICustomHitTest
         var layer = _image.Layers[index];
         if (layer.Visible == visible) return;
         DropFloating();
-        History.PushSnapshot(new LayerPropsSnapshot(layer.Id, layer.Name, layer.Visible, layer.Opacity));
+        Push(new LayerPropsSnapshot(layer.Id, layer.Name, layer.Visible, layer.Opacity));
         layer.Visible = visible;
         AfterLayerChange();
     }
@@ -489,7 +586,7 @@ public class DrawingSurface : Control, ICustomHitTest
         var layer = _image.Layers[index];
         name = name.Trim();
         if (name.Length == 0 || name == layer.Name) return;
-        History.PushSnapshot(new LayerPropsSnapshot(layer.Id, layer.Name, layer.Visible, layer.Opacity));
+        Push(new LayerPropsSnapshot(layer.Id, layer.Name, layer.Visible, layer.Opacity));
         layer.Name = name;
         AfterLayerChange();
     }
@@ -506,7 +603,7 @@ public class DrawingSurface : Control, ICustomHitTest
         if (Math.Abs(layer.Opacity - opacity) < 0.001) return;
 
         if (_opacityLayer != layer.Id || DateTime.Now - _opacityTime > TimeSpan.FromSeconds(1.5))
-            History.PushSnapshot(new LayerPropsSnapshot(layer.Id, layer.Name, layer.Visible, layer.Opacity));
+            Push(new LayerPropsSnapshot(layer.Id, layer.Name, layer.Visible, layer.Opacity));
         _opacityLayer = layer.Id;
         _opacityTime = DateTime.Now;
 
@@ -570,6 +667,7 @@ public class DrawingSurface : Control, ICustomHitTest
         }
 
         Selection = null;
+        FinishLayerEdit();
         Refresh();
         SelectionChanged?.Invoke();
         DocumentChanged?.Invoke();
@@ -609,6 +707,7 @@ public class DrawingSurface : Control, ICustomHitTest
         if (_floating == null) return;
         _floating = null;
         _floatBase = null;
+        FinishLayerEdit(); // the paste / move is one undo step
         InvalidateVisual();
     }
 
@@ -874,5 +973,8 @@ public class DrawingSurface : Control, ICustomHitTest
         _shapeBase = null;
         _drawing = false;
         e.Pointer.Capture(null);
+
+        // Stroke / shape / fill done: save it as one undo step (a floating piece waits until it is placed)
+        if (_floating == null) FinishLayerEdit();
     }
 }

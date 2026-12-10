@@ -4,8 +4,9 @@ using System.Linq;
 
 namespace PaintShifter.History;
 
-// One saved step. Three kinds, so normal drawing only stores the layer that changed:
-//  - LayerPixelsSnapshot: the pixels of one layer (drawing, fill, text, paste…)
+// One saved step. Several kinds, so normal drawing only stores what changed:
+//  - LayerRegionSnapshot: the changed rectangle of one layer (drawing, fill, text, paste…)
+//  - LayerPixelsSnapshot: all pixels of one layer
 //  - LayerPropsSnapshot:  name / visible / opacity of one layer (tiny)
 //  - ImageSnapshot:       all layers (add, delete, move, merge, rotate, resize, crop…)
 public abstract record Snapshot
@@ -16,6 +17,12 @@ public abstract record Snapshot
 public sealed record LayerPixelsSnapshot(Guid LayerId, byte[] Pixels) : Snapshot
 {
     public override long Bytes => Pixels.Length;
+}
+
+// Only the rectangle that changed (most drawing steps) - far smaller than the whole layer
+public sealed record LayerRegionSnapshot(Guid LayerId, int X, int Y, int Width, int Height, byte[] Pixels) : Snapshot
+{
+    public override long Bytes => Pixels.Length + 64;
 }
 
 public sealed record LayerPropsSnapshot(Guid LayerId, string Name, bool Visible, double Opacity) : Snapshot
