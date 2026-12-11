@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
 using Avalonia;
@@ -31,6 +32,43 @@ public class DrawingSurface : Control, ICustomHitTest
     private bool _drawing;
     private bool _erasing;
     private int _lastX, _lastY;
+    private int _lastSize;              // brush size at the last stroke point (changes with pen pressure)
+
+    // ---------- Pen and touch screen ----------
+
+    public bool PenPressure { get; set; } = true;  // harder press = bigger brush (up to Brush size)
+    public bool FingerDraws { get; set; }          // false = fingers move and zoom the view (handled by the window)
+
+    private DateTime _lastPenTime = DateTime.MinValue;
+
+    // Fingers on the drawing ("Finger draws"): id -> last time we heard from it.
+    // With two or more, nothing is drawn (the window zooms instead)
+    private readonly Dictionary<int, DateTime> _fingers = new();
+
+    private void ForgetFinger(int id) => _fingers.Remove(id);
+
+    // Called when a pinch ends: the pinch took over those fingers, so we never hear them lifted
+    public void ForgetAllFingers() => _fingers.Clear();
+
+    // True while the pen is touching or hovering just above the screen.
+    // Touches are ignored then, so a hand resting on the screen leaves no marks
+    public bool PenRecentlyUsed => (DateTime.UtcNow - _lastPenTime).TotalSeconds < 1.5;
+
+    // Brush size for a pen pressure from 0 to 1 (never smaller than 1 or bigger than the brush)
+    public static int PressureSize(int brushSize, float pressure) =>
+        Math.Clamp((int)Math.Round(brushSize * Math.Clamp(pressure, 0f, 1f)), 1, Math.Max(1, brushSize));
+
+    private int SizeFor(PointerPoint point, IPointer pointer) =>
+        pointer.Type == PointerType.Pen && PenPressure ? PressureSize(BrushSize, point.Properties.Pressure) : BrushSize;
+
+    // "Pen 64% → 6 px" for the status bar (null = hide)
+    public event Action<string?>? PenInfo;
+
+    private void ReportPen(PointerPoint point, IPointer pointer, int size)
+    {
+        if (pointer.Type == PointerType.Pen)
+            PenInfo?.Invoke($"Pen {point.Properties.Pressure * 100:0}% → {size} px");
+    }
 
     public Color PenColor { get; set; } = Colors.Black;
     public int BrushSize { get; set; } = 1;
@@ -281,6 +319,20 @@ public class DrawingSurface : Control, ICustomHitTest
         Buffer.BlockCopy(px, 0, _editBase, 0, px.Length);
         _editLayer = layer.Id;
         _editPending = true;
+    }
+
+    // A second finger came down: the first finger's stroke was the start of a pinch, not a drawing.
+    // Puts the pixels back as they were before the stroke (no undo step is made)
+    public void CancelStroke()
+    {
+        if (!_drawing) return;
+        _drawing = false;
+        if (_editPending && _image?.Find(_editLayer) is { } layer && _editBase != null)
+        {
+            Buffer.BlockCopy(_editBase, 0, layer.Pixels.Pixels, 0, _editBase.Length);
+            _editPending = false;
+        }
+        Refresh();
     }
 
     // Stores the finished edit as one undo step (nothing if no pixel changed)
@@ -789,9 +841,41 @@ public class DrawingSurface : Control, ICustomHitTest
         base.OnPointerPressed(e);
         if (_doc == null) return;
 
-        var props = e.GetCurrentPoint(this).Properties;
+        var point = e.GetCurrentPoint(this);
+        var props = point.Properties;
+        var type = e.Pointer.Type;
+        if (type == PointerType.Pen) _lastPenTime = DateTime.UtcNow;
+
+        // Fingers only draw when "Finger draws" is on, and never while the pen is in use (palm on the screen).
+        // Not handled: the window's pinch zoom / touch scrolling gets the finger instead
+        if (type == PointerType.Touch && (!FingerDraws || PenRecentlyUsed)) return;
+
+        if (type == PointerType.Touch)
+        {
+            // A finger on the image only draws: the window's pinch zoom must not see it (zoom outside the image instead)
+            e.PreventGestureRecognition();
+
+            // A finger we lost track of (Windows can cancel a touch without telling us) is dropped after a while
+            foreach (var old in _fingers.Where(f => (DateTime.UtcNow - f.Value).TotalSeconds > 1.5).Select(f => f.Key).ToList())
+                _fingers.Remove(old);
+
+            _fingers[e.Pointer.Id] = DateTime.UtcNow;
+            if (_fingers.Count > 1)
+            {
+                CancelStroke(); // two fingers = pinch zoom, not drawing
+                return;
+            }
+        }
+
         bool left = props.IsLeftButtonPressed;
-        bool right = props.IsRightButtonPressed;
+        bool right = props.IsRightButtonPressed || (type == PointerType.Pen && props.IsBarrelButtonPressed);
+
+        // The eraser end of the pen (or the side button) works like the right mouse button: it erases
+        if (type == PointerType.Pen && (props.IsEraser || props.IsInverted))
+        {
+            left = false;
+            right = true;
+        }
         if (!left && !right) return;
 
         var (x, y) = ToPixel(e.GetPosition(this));
@@ -900,9 +984,12 @@ public class DrawingSurface : Control, ICustomHitTest
         _erasing = right || Tool == ToolType.Eraser;
         _drawing = true;
 
-        DrawingTools.Stamp(_doc, x, y, BrushSize, CurrentColor);
+        int size = SizeFor(point, e.Pointer);
+        DrawingTools.Stamp(_doc, x, y, size, CurrentColor);
         _lastX = x;
         _lastY = y;
+        _lastSize = size;
+        ReportPen(point, e.Pointer, size);
 
         Refresh();
         e.Pointer.Capture(this); // keep getting moves even outside the control
@@ -912,6 +999,13 @@ public class DrawingSurface : Control, ICustomHitTest
     {
         base.OnPointerMoved(e);
         if (_doc == null) return;
+
+        if (e.Pointer.Type == PointerType.Pen) _lastPenTime = DateTime.UtcNow; // also while hovering
+        if (e.Pointer.Type == PointerType.Touch && _fingers.ContainsKey(e.Pointer.Id))
+        {
+            _fingers[e.Pointer.Id] = DateTime.UtcNow;
+            e.PreventGestureRecognition();
+        }
 
         var (x, y) = ToPixel(e.GetPosition(this));
         PixelHovered?.Invoke(x, y);
@@ -960,13 +1054,25 @@ public class DrawingSurface : Control, ICustomHitTest
         }
 
         if (!_drawing) return;
-        if (x == _lastX && y == _lastY) return;
 
-        DrawingTools.Line(_doc, _lastX, _lastY, x, y, BrushSize, CurrentColor);
-        _lastX = x;
-        _lastY = y;
+        // A pen sends many more points than the screen shows between two moves: use them all for a smooth stroke
+        bool changed = false;
+        foreach (var pt in e.GetIntermediatePoints(this))
+        {
+            var (px, py) = ToPixel(pt.Position);
+            int size = SizeFor(pt, e.Pointer);
+            if (px == _lastX && py == _lastY && size <= _lastSize) continue; // nothing new to paint
 
-        Refresh();
+            // Size changes smoothly from the last point to this one (pen pressure)
+            DrawingTools.Line(_doc, _lastX, _lastY, px, py, _lastSize, size, CurrentColor);
+            _lastX = px;
+            _lastY = py;
+            _lastSize = size;
+            ReportPen(pt, e.Pointer, size);
+            changed = true;
+        }
+
+        if (changed) Refresh();
     }
 
     // Puts back the pixels from before the shape, then draws the shape to the current mouse position
@@ -980,9 +1086,20 @@ public class DrawingSurface : Control, ICustomHitTest
         Refresh();
     }
 
+    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+    {
+        base.OnPointerCaptureLost(e);
+        if (e.Pointer.Type == PointerType.Touch) ForgetFinger(e.Pointer.Id);
+    }
+
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
+        if (e.Pointer.Type == PointerType.Touch && _fingers.ContainsKey(e.Pointer.Id))
+        {
+            e.PreventGestureRecognition();
+            ForgetFinger(e.Pointer.Id);
+        }
 
         if (_zoomDragging)
         {
@@ -1012,6 +1129,7 @@ public class DrawingSurface : Control, ICustomHitTest
         _shapeBase = null;
         _drawing = false;
         e.Pointer.Capture(null);
+        if (e.Pointer.Type == PointerType.Pen) PenInfo?.Invoke(null);
 
         // Stroke / shape / fill done: save it as one undo step (a floating piece waits until it is placed)
         if (_floating == null) FinishLayerEdit();

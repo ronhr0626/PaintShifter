@@ -34,15 +34,24 @@ public static class DrawingTools
     }
 
     // Stamps along a straight line so fast mouse moves leave no gaps (Bresenham)
-    public static void Line(PixelDocument doc, int x0, int y0, int x1, int y1, int size, Color color)
+    public static void Line(PixelDocument doc, int x0, int y0, int x1, int y1, int size, Color color) =>
+        Line(doc, x0, y0, x1, y1, size, size, color);
+
+    // Same, but the brush size goes smoothly from startSize to endSize (pen pressure)
+    public static void Line(PixelDocument doc, int x0, int y0, int x1, int y1, int startSize, int endSize, Color color)
     {
         int dx = Math.Abs(x1 - x0), sx = x0 < x1 ? 1 : -1;
         int dy = -Math.Abs(y1 - y0), sy = y0 < y1 ? 1 : -1;
         int err = dx + dy;
+        int steps = Math.Max(dx, -dy);
+        int step = 0;
 
         while (true)
         {
+            int size = steps == 0 ? endSize
+                : (int)Math.Round(startSize + (endSize - startSize) * (double)step / steps);
             Stamp(doc, x0, y0, size, color);
+            step++;
             if (x0 == x1 && y0 == y1) break;
 
             int e2 = 2 * err;

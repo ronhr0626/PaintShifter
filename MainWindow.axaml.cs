@@ -6,10 +6,14 @@ using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Input;
+using Avalonia.Input.GestureRecognizers;
 using Avalonia.Input.Platform;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using PaintShifter.Commands;
 using PaintShifter.Controls;
 using PaintShifter.Dialogs;
@@ -838,6 +842,7 @@ public partial class MainWindow : Window
         UpdateRightSide();
         _updateRightSide = UpdateRightSide;
         SetupLayout();
+        SetupPenAndTouch();
         Surface.LayersChanged += UpdateStatusBar;
         Surface.HistoryChanged += UpdateUndoInfo;
         Surface.Hint += message => StatusText.Text = message;
@@ -901,6 +906,8 @@ public partial class MainWindow : Window
             parts.Add($"Layer {img.Layers.Count - img.ActiveIndex} of {img.Layers.Count}: {img.Active.Name}"); // 1 = top
         if (Surface.Selection is { } sel)
             parts.Add($"Selection {sel.Width} × {sel.Height} at {sel.X}, {sel.Y}");
+        if (_penText != null) parts.Add(_penText);
+        if (_inputText != null) parts.Add(_inputText);
 
         StatusBarText.Text = string.Join("    |    ", parts);
     }
@@ -1566,6 +1573,103 @@ public partial class MainWindow : Window
         _updateRightSide?.Invoke();
     }
 
+    // ---------- Pen and touch screen ----------
+
+    private static readonly string[] FingerChoices = { "Finger: move and pinch-zoom", "Finger: draws (zoom outside the image)" };
+    private string? _penText; // "Pen 64% → 6 px" while drawing with the pen
+
+    // TEMPORARY test help: shows what input the canvas gets ("Touch #3 down · 1 finger · pinch ×1.20")
+    private string? _inputText;
+    private readonly HashSet<int> _debugFingers = new();
+    private void ShowInput(string text) { _inputText = text; UpdateStatusBar(); }
+
+    private int _pinchStartZoom; // zoom when the two-finger pinch started (0 = no pinch going on)
+
+    private void SetupPenAndTouch()
+    {
+        PenPressureBox.IsChecked = _settings.PenPressure;
+        Surface.PenPressure = _settings.PenPressure;
+        PenPressureBox.IsCheckedChanged += (_, _) =>
+        {
+            _settings.PenPressure = Surface.PenPressure = PenPressureBox.IsChecked == true;
+            _settings.Save();
+        };
+
+        foreach (var choice in FingerChoices) FingerModeBox.Items.Add(choice);
+        FingerModeBox.SelectedIndex = _settings.FingerDraws ? 1 : 0;
+        Surface.FingerDraws = _settings.FingerDraws;
+        FingerModeBox.SelectionChanged += (_, _) =>
+        {
+            _settings.FingerDraws = Surface.FingerDraws = FingerModeBox.SelectedIndex == 1;
+            _settings.Save();
+            UpdateTouchScrolling();
+        };
+        ToolTip.SetTip(FingerModeBox, "Move and pinch-zoom: one finger drags the image around, two fingers zoom. Draws: a finger on the image paints like the mouse; pinch on the grey area around the image to zoom.");
+
+        Surface.PenInfo += text => { _penText = text; UpdateStatusBar(); };
+
+        // Two fingers = zoom. Avalonia's built-in pinch gesture keeps track of the fingers for us.
+        // One finger (in "move and pinch-zoom" mode) is handled by the ScrollViewer's own touch scrolling
+        CanvasScroller.GestureRecognizers.Add(new PinchGestureRecognizer());
+        // TEMPORARY test help: see every press / release on the canvas, also ones that are handled
+        CanvasScroller.AddHandler(PointerPressedEvent, (_, e) =>
+        {
+            if (e.Pointer.Type == PointerType.Touch) _debugFingers.Add(e.Pointer.Id);
+            ShowInput($"{e.Pointer.Type} #{e.Pointer.Id} down · fingers {_debugFingers.Count} · zoom {Surface.Zoom}x");
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
+        CanvasScroller.AddHandler(PointerReleasedEvent, (_, e) =>
+        {
+            _debugFingers.Remove(e.Pointer.Id);
+            ShowInput($"{e.Pointer.Type} #{e.Pointer.Id} up · fingers {_debugFingers.Count} · zoom {Surface.Zoom}x");
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
+
+        CanvasScroller.AddHandler(PinchEvent, (_, e) =>
+        {
+            ShowInput($"Pinch ×{e.Scale:0.00} · zoom {Surface.Zoom}x");
+            if (Surface.PenRecentlyUsed) return; // a hand resting on the screen while using the pen
+            if (_pinchStartZoom == 0)
+            {
+                _pinchStartZoom = Surface.Zoom;
+                Surface.CancelStroke(); // "Finger draws": the first finger was not drawing after all
+            }
+
+            int zoom = Math.Clamp((int)Math.Round(_pinchStartZoom * e.Scale), 1, 64);
+            if (zoom != Surface.Zoom)
+            {
+                var onSurface = CanvasScroller.TranslatePoint(e.ScaleOrigin, Surface) ?? e.ScaleOrigin;
+                ZoomAround(zoom, onSurface, e.ScaleOrigin); // the image stays under the fingers
+            }
+            e.Handled = true;
+        });
+        CanvasScroller.AddHandler(PinchEndedEvent, (_, _) =>
+        {
+            _pinchStartZoom = 0;
+            Surface.ForgetAllFingers();
+        });
+
+        // The ScrollViewer's built-in one-finger scrolling would steal a finger that draws, so it is
+        // only switched on in "move and pinch-zoom" mode
+        CanvasScroller.TemplateApplied += (_, _) => Dispatcher.UIThread.Post(UpdateTouchScrolling);
+        UpdateTouchScrolling();
+    }
+
+    private ScrollGestureRecognizer? _touchScroll;   // the ScrollViewer's own one-finger scrolling
+    private ScrollContentPresenter? _touchScrollOwner;
+
+    private void UpdateTouchScrolling()
+    {
+        if (_touchScroll == null)
+        {
+            _touchScrollOwner = CanvasScroller.GetVisualDescendants().OfType<ScrollContentPresenter>().FirstOrDefault();
+            _touchScroll = _touchScrollOwner?.GestureRecognizers.OfType<ScrollGestureRecognizer>().FirstOrDefault();
+            if (_touchScroll == null) return; // not built yet, TemplateApplied calls again
+        }
+
+        bool has = _touchScrollOwner!.GestureRecognizers.Contains(_touchScroll);
+        if (Surface.FingerDraws && has) _touchScrollOwner.GestureRecognizers.Remove(_touchScroll);
+        if (!Surface.FingerDraws && !has) _touchScrollOwner.GestureRecognizers.Add(_touchScroll);
+    }
+
     // ---------- Commands: every action, its name and its keyboard shortcut ----------
 
     private readonly CommandRegistry _commands = new();
@@ -1639,6 +1743,10 @@ public partial class MainWindow : Window
         c.Add("View", "view.grid", "Pixel grid on / off", () => GridBox.IsChecked = GridBox.IsChecked != true, "From zoom 4x", Ctrl(Key.G));
         c.Add("View", "view.layers", "Layers panel", () => LayersBox.IsChecked = LayersBox.IsChecked != true, "", Key1(Key.F7), CtrlShift(Key.L));
         c.Add("View", "view.history", "History panel", () => HistoryBox.IsChecked = HistoryBox.IsChecked != true, "", Key1(Key.F8), CtrlShift(Key.H));
+        c.Add("View", "view.pressure", "Pen pressure on / off", () => PenPressureBox.IsChecked = PenPressureBox.IsChecked != true,
+            "Harder press = bigger brush");
+        c.Add("View", "view.finger", "Finger draws / moves the view", () => FingerModeBox.SelectedIndex = FingerModeBox.SelectedIndex == 1 ? 0 : 1,
+            "Touch screen: draw with a finger, or drag and pinch-zoom");
         c.Add("View", "view.shortcuts", "Keyboard shortcuts", () => new ShortcutsWindow(_commands).ShowDialog(this), "List of all shortcuts", Key1(Key.F1), CtrlShift(Key.K));
 
         // Buttons run the same commands, and their tooltips show the shortcut

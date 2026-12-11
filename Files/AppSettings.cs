@@ -37,6 +37,12 @@ public class AppSettings
     // Whether the History panel (below Layers) is shown
     public bool HistoryPanelOpen { get; set; } = true;
 
+    // Pen: pressing harder makes the brush bigger (up to Brush size)
+    public bool PenPressure { get; set; } = true;
+
+    // Touch screen: true = a finger draws, false = fingers move and pinch-zoom the view
+    public bool FingerDraws { get; set; }
+
     // Selected undo memory preset (-1 = pick automatically from RAM)
     public int UndoPresetIndex { get; set; } = -1;
 
