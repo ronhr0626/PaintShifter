@@ -907,7 +907,6 @@ public partial class MainWindow : Window
         if (Surface.Selection is { } sel)
             parts.Add($"Selection {sel.Width} × {sel.Height} at {sel.X}, {sel.Y}");
         if (_penText != null) parts.Add(_penText);
-        if (_inputText != null) parts.Add(_inputText);
 
         StatusBarText.Text = string.Join("    |    ", parts);
     }
@@ -1578,11 +1577,6 @@ public partial class MainWindow : Window
     private static readonly string[] FingerChoices = { "Finger: move and pinch-zoom", "Finger: draws (zoom outside the image)" };
     private string? _penText; // "Pen 64% → 6 px" while drawing with the pen
 
-    // TEMPORARY test help: shows what input the canvas gets ("Touch #3 down · 1 finger · pinch ×1.20")
-    private string? _inputText;
-    private readonly HashSet<int> _debugFingers = new();
-    private void ShowInput(string text) { _inputText = text; UpdateStatusBar(); }
-
     private int _pinchStartZoom; // zoom when the two-finger pinch started (0 = no pinch going on)
 
     private void SetupPenAndTouch()
@@ -1611,21 +1605,29 @@ public partial class MainWindow : Window
         // Two fingers = zoom. Avalonia's built-in pinch gesture keeps track of the fingers for us.
         // One finger (in "move and pinch-zoom" mode) is handled by the ScrollViewer's own touch scrolling
         CanvasScroller.GestureRecognizers.Add(new PinchGestureRecognizer());
-        // TEMPORARY test help: see every press / release on the canvas, also ones that are handled
+        // "Finger draws": a finger that lands on the image is kept away from the pinch zoom completely
+        // (from press to release), so drawing can never turn into zooming. Pinch on the grey area instead
+        var drawingFingers = new HashSet<int>();
         CanvasScroller.AddHandler(PointerPressedEvent, (_, e) =>
         {
-            if (e.Pointer.Type == PointerType.Touch) _debugFingers.Add(e.Pointer.Id);
-            ShowInput($"{e.Pointer.Type} #{e.Pointer.Id} down · fingers {_debugFingers.Count} · zoom {Surface.Zoom}x");
+            if (e.Pointer.Type != PointerType.Touch || !Surface.FingerDraws) return;
+            if (!new Rect(Surface.Bounds.Size).Contains(e.GetPosition(Surface))) return;
+            drawingFingers.Add(e.Pointer.Id);
+            e.PreventGestureRecognition();
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
+        CanvasScroller.AddHandler(PointerMovedEvent, (_, e) =>
+        {
+            if (drawingFingers.Contains(e.Pointer.Id)) e.PreventGestureRecognition();
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
         CanvasScroller.AddHandler(PointerReleasedEvent, (_, e) =>
         {
-            _debugFingers.Remove(e.Pointer.Id);
-            ShowInput($"{e.Pointer.Type} #{e.Pointer.Id} up · fingers {_debugFingers.Count} · zoom {Surface.Zoom}x");
+            if (drawingFingers.Remove(e.Pointer.Id)) e.PreventGestureRecognition();
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
+        CanvasScroller.AddHandler(PointerCaptureLostEvent, (_, e) => drawingFingers.Remove(e.Pointer.Id),
+            Avalonia.Interactivity.RoutingStrategies.Bubble, handledEventsToo: true);
 
         CanvasScroller.AddHandler(PinchEvent, (_, e) =>
         {
-            ShowInput($"Pinch ×{e.Scale:0.00} · zoom {Surface.Zoom}x");
             if (Surface.PenRecentlyUsed) return; // a hand resting on the screen while using the pen
             if (_pinchStartZoom == 0)
             {
