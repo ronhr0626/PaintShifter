@@ -19,6 +19,14 @@
     <PackageReference Include="bblanchon.PDFium.Win32" Version="161.0.8206" />
     <PackageReference Include="Magick.NET-Q8-AnyCPU" Version="15.1.2" />
   </ItemGroup>
+  <!-- The test project lives in a subfolder: keep its files out of the program itself -->
+  <ItemGroup>
+    <Compile Remove="PaintShifter.Tests\**" />
+    <AvaloniaXaml Remove="PaintShifter.Tests\**" />
+    <None Remove="PaintShifter.Tests\**" />
+    <EmbeddedResource Remove="PaintShifter.Tests\**" />
+  </ItemGroup>
+
   <ItemGroup>
     <!-- Pixel fonts (SIL Open Font License) bundled inside the program -->
     <AvaloniaResource Include="Assets\**" />

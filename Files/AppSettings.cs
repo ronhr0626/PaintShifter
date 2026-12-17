@@ -51,8 +51,11 @@ public class AppSettings
     public static string DefaultSaveFolder =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "PaintShifter");
 
+    // PAINTSHIFTER_SETTINGS_DIR lets the tests use their own folder, so they never touch your real settings
     private static string SettingsFolder =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PaintShifter");
+        Environment.GetEnvironmentVariable("PAINTSHIFTER_SETTINGS_DIR") is { Length: > 0 } testFolder
+            ? testFolder
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PaintShifter");
 
     private static string SettingsFile => Path.Combine(SettingsFolder, "settings.json");
 
