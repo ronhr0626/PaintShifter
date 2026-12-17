@@ -1,0 +1,49 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.1.5" />
+    <PackageReference Include="Avalonia.Controls.ColorPicker" Version="12.1.5" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.1.5" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.1.5" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.1.5" />
+    <PackageReference Include="AvaloniaUI.DiagnosticsSupport" Version="2.2.3">
+      <IncludeAssets Condition="'$(Configuration)' != 'Debug'">None</IncludeAssets>
+      <PrivateAssets Condition="'$(Configuration)' != 'Debug'">All</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="bblanchon.PDFium.Win32" Version="161.0.8206" />
+    <PackageReference Include="Magick.NET-Q8-AnyCPU" Version="15.1.2" />
+  </ItemGroup>
+  <!-- The test project lives in a subfolder: keep its files out of the program itself -->
+  <ItemGroup>
+    <Compile Remove="PaintShifter.Tests\**" />
+    <AvaloniaXaml Remove="PaintShifter.Tests\**" />
+    <None Remove="PaintShifter.Tests\**" />
+    <EmbeddedResource Remove="PaintShifter.Tests\**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Pixel fonts (SIL Open Font License) bundled inside the program -->
+    <AvaloniaResource Include="Assets\**" />
+  </ItemGroup>
+  <!-- Terminal helper next to PaintShifter.exe: "PaintShifterCli convert …" waits and shows the output -->
+  <ItemGroup>
+    <None Include="PaintShifterCli.cmd" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- Ready-made app (dotnet publish): no debug files (.pdb), they are only needed while developing -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+  <Target Name="RemovePdbFilesAfterPublish" AfterTargets="Publish">
+    <ItemGroup>
+      <PdbFilesToRemove Include="$(PublishDir)*.pdb" />
+    </ItemGroup>
+    <Delete Files="@(PdbFilesToRemove)" />
+  </Target>
+</Project>
