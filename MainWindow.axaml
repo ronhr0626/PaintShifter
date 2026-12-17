@@ -56,7 +56,7 @@
                     <!-- File -->
                     <DockPanel>
                         <TextBlock DockPanel.Dock="Bottom" Classes="caption" Text="File" />
-                        <StackPanel Spacing="4" Width="80">
+                        <StackPanel Spacing="4" Width="104">
                             <Button x:Name="OpenButton" Classes="ribbon" Content="Open" ToolTip.Tip="Ctrl+O" />
                             <Button x:Name="SaveButton" Classes="ribbon" Content="Save" ToolTip.Tip="Ctrl+S" />
                             <Button x:Name="SaveAsButton" Classes="ribbon" Content="Save As" ToolTip.Tip="Ctrl+Shift+S" />
@@ -64,7 +64,13 @@
                                     ToolTip.Tip="Save the image or the selection as a new file, in any size and format (Ctrl+E)" />
                             <Button x:Name="BatchButton" Classes="ribbon" Content="Batch…"
                                     ToolTip.Tip="Convert many images at once (e.g. a folder of PSD to PNG)" />
-                            <Button x:Name="ShortcutsButton" Classes="ribbon" Content="Shortcuts…" />
+                            <!-- Keyboard shortcuts and the user guide share the last row -->
+                            <Grid ColumnDefinitions="*,*" ColumnSpacing="4">
+                                <Button Grid.Column="0" x:Name="ShortcutsButton" Classes="ribbon" Content="Keys…"
+                                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="0,4" />
+                                <Button Grid.Column="1" x:Name="GuideButton" Classes="ribbon" Content="Guide"
+                                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="0,4" />
+                            </Grid>
                         </StackPanel>
                     </DockPanel>
                     <Border Classes="separator" />

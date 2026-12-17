@@ -1,0 +1,869 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PaintShifter – User Guide</title>
+<!-- Generated from docs/UserGuide.md – edit that file, not this one -->
+<style>
+body{background:#1E1E1E;color:#DDD;font:15px/1.6 'Segoe UI',Arial,sans-serif;margin:0}
+main{max-width:900px;margin:0 auto;padding:24px 32px 64px}
+h1{color:#fff;border-bottom:2px solid #0E639C;padding-bottom:8px}
+h2{color:#fff;margin-top:40px;border-bottom:1px solid #3C3C3C;padding-bottom:4px}
+h3{color:#9CDCFE;margin-top:28px}
+a{color:#4FC1FF}
+table{border-collapse:collapse;margin:12px 0;width:100%}
+th,td{border:1px solid #3C3C3C;padding:6px 10px;text-align:left;vertical-align:top}
+th{background:#2D2D30;color:#fff}
+tr:nth-child(even) td{background:#252526}
+code{background:#2D2D30;color:#CE9178;padding:1px 5px;border-radius:3px;font-family:Consolas,monospace}
+pre{background:#252526;border:1px solid #3C3C3C;padding:12px;border-radius:4px;overflow:auto}
+pre code{background:none;color:#DDD;padding:0}
+blockquote{border-left:4px solid #0E639C;background:#252526;margin:12px 0;padding:8px 16px;color:#CCC}
+hr{border:none;border-top:1px solid #3C3C3C;margin:32px 0}
+strong{color:#fff}
+</style></head>
+<body><main>
+<h1 id="paintshifter-user-guide">PaintShifter – User Guide</h1>
+<p>This guide explains every part of PaintShifter in plain words: what each button does, how to do common jobs, and what the program <strong>can</strong> and <strong>cannot</strong> do.</p>
+<blockquote>
+<p>💡 Hover over almost any button in the program to see a short tip and its keyboard shortcut.
+Press <strong>Guide</strong> (top left, under File) or <strong>Shift+F1</strong> to open this guide from the program.</p>
+</blockquote>
+<hr />
+<h2 id="contents">Contents</h2>
+<ol>
+<li><a href="#1-the-window-at-a-glance">The window at a glance</a></li>
+<li><a href="#2-the-top-bar-ribbon">The top bar (ribbon)</a></li>
+<li><a href="#3-the-left-panel">The left panel</a></li>
+<li><a href="#4-the-layers-panel">The Layers panel</a></li>
+<li><a href="#5-the-history-panel">The History panel</a></li>
+<li><a href="#6-the-status-bar">The status bar</a></li>
+<li><a href="#7-mouse-pen-and-touch-screen">Mouse, pen and touch screen</a></li>
+<li><a href="#8-how-to-common-jobs">How to… (common jobs)</a></li>
+<li><a href="#9-files-opening-saving-exporting-converting">Files: opening, saving, exporting, converting</a></li>
+<li><a href="#10-keyboard-shortcuts">Keyboard shortcuts</a></li>
+<li><a href="#11-the-command-line">The command line</a></li>
+<li><a href="#12-what-paintshifter-can-and-cannot-do">What PaintShifter can and cannot do</a></li>
+<li><a href="#13-problems-and-solutions">Problems and solutions</a></li>
+</ol>
+<hr />
+<h2 id="1-the-window-at-a-glance">1. The window at a glance</h2>
+<pre><code class="language-text">┌───────────────────────────────────────────────────────────────────────┐
+│  File  │  Tools  │  Shapes  │  Image  │  Brush  │  Color   ← top bar  │
+├─────────────┬───────────────────────────────────────────┬─────────────┤
+│ New Document│                                           │   Layers    │
+│ Save folder │        The image (drawing area)           │             │
+│ Undo memory │   grey area around it = outside the image │   History   │
+│ Layout      │                                           │             │
+│ Pen &amp; touch │                                           │             │
+├─────────────┴───────────────────────────────────────────┴─────────────┤
+│ Status bar: file · mouse position · image size · zoom · layer         │
+└───────────────────────────────────────────────────────────────────────┘
+</code></pre>
+<ul>
+<li><strong>Checkerboard</strong> (grey and white squares) = transparent pixels. Nothing is there.</li>
+<li><strong>Grey area</strong> around the image = outside the picture. You cannot draw there.</li>
+</ul>
+<hr />
+<h2 id="2-the-top-bar-ribbon">2. The top bar (ribbon)</h2>
+<h3 id="file">File</h3>
+<table>
+<thead>
+<tr>
+<th>Button</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Open</strong></td>
+<td>Opens an image, a PSD with layers, or a PDF (Ctrl+O)</td>
+</tr>
+<tr>
+<td><strong>Save</strong></td>
+<td>Saves to the same file (Ctrl+S). The first time, it asks for a name</td>
+</tr>
+<tr>
+<td><strong>Save As</strong></td>
+<td>Saves under a new name or in another format (Ctrl+Shift+S)</td>
+</tr>
+<tr>
+<td><strong>Export…</strong></td>
+<td>Saves a <strong>copy</strong> in another size or format. The image on screen is not changed unless you choose that (Ctrl+E)</td>
+</tr>
+<tr>
+<td><strong>Batch…</strong></td>
+<td>Converts many images at once, for example a whole folder of PSD to PNG</td>
+</tr>
+<tr>
+<td><strong>Keys…</strong></td>
+<td>Shows all keyboard shortcuts, and lets you change them (F1)</td>
+</tr>
+<tr>
+<td><strong>Guide</strong></td>
+<td>Opens this user guide in your web browser (Shift+F1)</td>
+</tr>
+</tbody>
+</table>
+<h3 id="tools">Tools</h3>
+<p>Pick <strong>one</strong> tool at a time. The letter in brackets is its key.</p>
+<table>
+<thead>
+<tr>
+<th>Tool</th>
+<th>How to use it</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Pencil (B)</strong></td>
+<td>Click or drag to draw. <strong>Right mouse button erases</strong></td>
+</tr>
+<tr>
+<td><strong>Eraser (E)</strong></td>
+<td>Drag to make pixels transparent</td>
+</tr>
+<tr>
+<td><strong>Fill (G)</strong></td>
+<td>Click an area to fill it with the colour (like a paint bucket)</td>
+</tr>
+<tr>
+<td><strong>Picker (I)</strong></td>
+<td>Click a pixel to take its colour</td>
+</tr>
+<tr>
+<td><strong>Text (A)</strong></td>
+<td>Click where the text should go, then type (see <a href="#add-text">How to add text</a>)</td>
+</tr>
+<tr>
+<td><strong>Zoom (Z)</strong></td>
+<td>Click = zoom in, right-click = zoom out, drag a box = zoom into that box</td>
+</tr>
+<tr>
+<td><strong>Select (S)</strong></td>
+<td>Drag a box to select. Drag inside the box to move what is selected</td>
+</tr>
+<tr>
+<td><strong>Undo / Redo</strong></td>
+<td>Go one step back or forward (Ctrl+Z / Ctrl+Y)</td>
+</tr>
+</tbody>
+</table>
+<h3 id="shapes">Shapes</h3>
+<table>
+<thead>
+<tr>
+<th>Shape</th>
+<th>How to draw it</th>
+<th>Hold Shift for…</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Line (L)</strong></td>
+<td>Drag from start to end</td>
+<td>45° steps</td>
+</tr>
+<tr>
+<td><strong>Rectangle (R)</strong></td>
+<td>Drag from corner to corner</td>
+<td>a square</td>
+</tr>
+<tr>
+<td><strong>Ellipse (O)</strong></td>
+<td>Drag a box around it</td>
+<td>a circle</td>
+</tr>
+<tr>
+<td><strong>Triangle (T)</strong></td>
+<td>Drag a box around it</td>
+<td>equal sides</td>
+</tr>
+</tbody>
+</table>
+<p>The list under the shapes chooses <strong>Outline</strong> (only the edge, as thick as the brush size) or <strong>Fill</strong> (solid shape).</p>
+<h3 id="image">Image</h3>
+<p>These change the <strong>whole image</strong> (all layers).</p>
+<table>
+<thead>
+<tr>
+<th>Button</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>⟲ Rotate / Rotate ⟳</strong></td>
+<td>Turn 90° left / right</td>
+</tr>
+<tr>
+<td><strong>Flip ↔ / Flip ↕</strong></td>
+<td>Mirror left–right / top–bottom</td>
+</tr>
+<tr>
+<td><strong>Size…</strong></td>
+<td>Change the size, or convert to a screen, icon or sprite size (Ctrl+W). If something is selected, only that part is used</td>
+</tr>
+<tr>
+<td><strong>Crop</strong></td>
+<td>Cut the image down to the selection (Ctrl+Shift+X)</td>
+</tr>
+</tbody>
+</table>
+<h3 id="brush">Brush</h3>
+<table>
+<thead>
+<tr>
+<th>Control</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Brush size</strong></td>
+<td>How thick the pencil, eraser and shape outlines are (in pixels)</td>
+</tr>
+<tr>
+<td><strong>Zoom slider</strong></td>
+<td>1× to 64×. 8× means every image pixel is an 8 × 8 square on screen</td>
+</tr>
+<tr>
+<td><strong>Fit</strong></td>
+<td>Shows the whole image in the window (Ctrl+0)</td>
+</tr>
+<tr>
+<td><strong>100%</strong></td>
+<td>Real size: one image pixel = one screen pixel (Ctrl+1)</td>
+</tr>
+<tr>
+<td><strong>Layers (F7)</strong></td>
+<td>Show or hide the Layers panel</td>
+</tr>
+<tr>
+<td><strong>History (F8)</strong></td>
+<td>Show or hide the History panel</td>
+</tr>
+<tr>
+<td><strong>Pixel grid</strong></td>
+<td>Thin lines between pixels (only from 4× zoom)</td>
+</tr>
+</tbody>
+</table>
+<h3 id="color">Color</h3>
+<ul>
+<li><strong>Big box</strong> = the colour you draw with. Click it to change it.</li>
+<li><strong>Hex box</strong> (<code>#000000</code>) = type a colour code, for example <code>#FF0000</code> for red.</li>
+<li><strong>Palette</strong>:</li>
+<li>The <strong>first box (checkerboard)</strong> is <em>transparent</em>: drawing or filling with it erases.</li>
+<li>The next 27 boxes are ready-made colours. To change one, select it and use <strong>Change color</strong>. Right-click it to put the default colour back.</li>
+<li>The <strong>bottom row</strong> (7 boxes) is for <strong>your own colours</strong>. Click an empty <strong>+</strong> box to choose a colour for it. Right-click a box for <em>Put current colour here</em>, <em>Clear this box</em> or <em>Clear all my colours</em>.</li>
+<li><strong>Change color ▾</strong> opens a colour spectrum for the selected box.</li>
+</ul>
+<p>Your own colours are remembered when you close the program.</p>
+<hr />
+<h2 id="3-the-left-panel">3. The left panel</h2>
+<table>
+<thead>
+<tr>
+<th>Section</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>New Document</strong></td>
+<td>Choose a <strong>preset</strong> (sprites 16–256, screens HD/Full HD/4K, paper A5–A3, Letter, or Custom), the <strong>size</strong> and the <strong>DPI</strong>, then press <strong>Create</strong> (Ctrl+N)</td>
+</tr>
+<tr>
+<td><strong>Save folder</strong></td>
+<td>Where images are saved by default. <strong>Change…</strong> picks another folder, and <strong>Show folder</strong> opens it in File Explorer</td>
+</tr>
+<tr>
+<td><strong>Undo memory</strong></td>
+<td>How much memory undo may use. It is chosen from your PC's RAM (8 GB PC → 512 MB, 16 GB → 1 GB, …). The text below shows how much is used now</td>
+</tr>
+<tr>
+<td><strong>Screen layout</strong></td>
+<td><strong>Auto</strong> picks by window size. <strong>Compact</strong> makes the right side smaller, which is good on a laptop. <strong>Full</strong> gives room for everything</td>
+</tr>
+<tr>
+<td><strong>Pen and touch</strong></td>
+<td>See <a href="#7-mouse-pen-and-touch-screen">Mouse, pen and touch screen</a></td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="4-the-layers-panel">4. The Layers panel</h2>
+<p>Layers are like clear plastic sheets stacked on top of each other. You draw on <strong>one layer at a time</strong>, the selected one (blue).</p>
+<table>
+<thead>
+<tr>
+<th>Control</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Number</strong></td>
+<td>Layers are numbered from the top: <strong>1 = top layer</strong></td>
+</tr>
+<tr>
+<td><strong>☑ tick box</strong></td>
+<td>Show or hide the layer. You cannot draw on a hidden layer</td>
+</tr>
+<tr>
+<td><strong>Click</strong></td>
+<td>Select the layer to draw on</td>
+</tr>
+<tr>
+<td><strong>Double-click</strong></td>
+<td>Rename the layer</td>
+</tr>
+<tr>
+<td><strong>Right-click</strong></td>
+<td>More options, for example <strong>Flatten image</strong></td>
+</tr>
+<tr>
+<td><strong>+ New</strong></td>
+<td>New empty layer above the selected one (Ctrl+Shift+N)</td>
+</tr>
+<tr>
+<td><strong>Duplicate</strong></td>
+<td>Copy of the selected layer (Ctrl+J)</td>
+</tr>
+<tr>
+<td><strong>Delete</strong></td>
+<td>Removes the selected layer</td>
+</tr>
+<tr>
+<td><strong>▲ Up / ▼ Down</strong></td>
+<td>Moves the layer in front of or behind the others</td>
+</tr>
+<tr>
+<td><strong>Merge ↓</strong></td>
+<td>Joins the layer with the one below it</td>
+</tr>
+<tr>
+<td><strong>Blend</strong></td>
+<td>How the layer mixes with the layers below (see below)</td>
+</tr>
+<tr>
+<td><strong>Opacity</strong></td>
+<td>100% = solid, 50% = half see-through, 0% = invisible</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Blend modes in simple words</strong></p>
+<table>
+<thead>
+<tr>
+<th>Mode</th>
+<th>What it looks like</th>
+<th>Good for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Normal</td>
+<td>Covers what is below</td>
+<td>Most drawing</td>
+</tr>
+<tr>
+<td>Multiply</td>
+<td>Makes darker</td>
+<td>Shadows</td>
+</tr>
+<tr>
+<td>Screen</td>
+<td>Makes lighter</td>
+<td>Light and glow</td>
+</tr>
+<tr>
+<td>Overlay</td>
+<td>More contrast</td>
+<td>Colouring, mood</td>
+</tr>
+<tr>
+<td>Darken</td>
+<td>Keeps the darker colour</td>
+<td>Effects</td>
+</tr>
+<tr>
+<td>Lighten</td>
+<td>Keeps the lighter colour</td>
+<td>Effects</td>
+</tr>
+<tr>
+<td>Add</td>
+<td>Strong light</td>
+<td>Fire, magic, glow</td>
+</tr>
+<tr>
+<td>Difference</td>
+<td>Inverts where it is bright</td>
+<td>Special effects</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="5-the-history-panel">5. The History panel</h2>
+<p>The History panel is a list of everything you have done, newest at the bottom.</p>
+<ul>
+<li><strong>Click a step</strong> to go back to exactly how the image looked then.</li>
+<li><strong>Grey steps</strong> are steps you went back past. You can still click them to go forward again.</li>
+<li>If you do something new after going back, the grey steps disappear.</li>
+<li><strong>"Start (older steps removed)"</strong> means the oldest steps were dropped to save memory.</li>
+</ul>
+<blockquote>
+<p>History is <strong>not</strong> saved in the file. When you close the program, undo starts fresh next time.</p>
+</blockquote>
+<hr />
+<h2 id="6-the-status-bar">6. The status bar</h2>
+<p>The bar at the bottom shows:
+- the <strong>file name</strong>, or <em>New image – not saved yet</em>
+- the <strong>mouse position</strong> in image pixels (x, y)
+- the <strong>image size</strong> and the <strong>zoom</strong>
+- which <strong>layer</strong> you are on, for example <em>Layer 2 of 3: Shadow</em>
+- short messages, for example <em>Image is now 64 × 64 px</em>
+- with a pen: the <strong>pressure</strong>, for example <em>Pen 64% → 6 px</em></p>
+<p>A <code>*</code> after the name in the window title means there are <strong>unsaved changes</strong>.</p>
+<hr />
+<h2 id="7-mouse-pen-and-touch-screen">7. Mouse, pen and touch screen</h2>
+<h3 id="mouse">Mouse</h3>
+<table>
+<thead>
+<tr>
+<th>Action</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Left button</td>
+<td>Use the tool</td>
+</tr>
+<tr>
+<td>Right button</td>
+<td>Erase (Pencil), zoom out (Zoom tool)</td>
+</tr>
+<tr>
+<td>Middle button (press the wheel) + drag</td>
+<td>Move around in the image</td>
+</tr>
+<tr>
+<td>Wheel</td>
+<td>Scroll up and down</td>
+</tr>
+<tr>
+<td>Ctrl + wheel</td>
+<td>Zoom in and out</td>
+</tr>
+</tbody>
+</table>
+<h3 id="touch-screen-fingers">Touch screen (fingers)</h3>
+<p>Choose how fingers work under <strong>Pen and touch</strong> in the left panel:</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>One finger</th>
+<th>Two fingers</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Finger: draws (zoom outside the image)</strong></td>
+<td>Draws on the image. On the grey area it moves the view</td>
+<td><strong>Pinch on the grey area</strong> to zoom. Two fingers on the image do not zoom</td>
+</tr>
+<tr>
+<td><strong>Finger: move and pinch-zoom</strong></td>
+<td>Moves the view, never draws</td>
+<td>Pinch anywhere to zoom</td>
+</tr>
+</tbody>
+</table>
+<p>Tips:
+- Use <strong>"draws"</strong> when you have no pen.
+- Use <strong>"move and pinch-zoom"</strong> when you draw with a pen. Then the pen draws and your fingers only move and zoom.
+- If the image fills the whole window, there is no grey area to pinch on. Press <strong>Fit</strong> (Ctrl+0) first.</p>
+<h3 id="pen">Pen</h3>
+<blockquote>
+<p>⚠️ <strong>The pen has not been tested with a real pen yet.</strong> It is built in, but may need changes.</p>
+</blockquote>
+<ul>
+<li><strong>Pressure</strong>: press lightly for a thin line, harder for up to the full <strong>Brush size</strong>. Turn this off with the tick box <em>Pen pressure changes brush size</em>. It works best with Brush size 4 or more.</li>
+<li><strong>Buttons on the pen</strong> (Lenovo Digital Pen): both side buttons <strong>erase</strong> while you hold them.</li>
+<li><strong>Palm rejection</strong>: while the pen is near the screen, touches are ignored, so your hand can rest on the screen.</li>
+<li>The pen needs a battery (the Lenovo Digital Pen uses one <strong>AAAA</strong> battery). Without it, nothing happens.</li>
+</ul>
+<hr />
+<h2 id="8-how-to-common-jobs">8. How to… (common jobs)</h2>
+<h3 id="make-a-new-sprite">Make a new sprite</h3>
+<ol>
+<li>Under <strong>New Document</strong>, choose <strong>Sprite 32 × 32</strong> (or another size).</li>
+<li>Press <strong>Create</strong>.</li>
+<li>Pick <strong>Pencil (B)</strong> and a colour, and draw. The background is transparent.</li>
+<li>Press <strong>Save</strong> and choose <strong>PNG</strong> (keeps transparency).</li>
+</ol>
+<h3 id="erase">Erase</h3>
+<ul>
+<li>Use the <strong>Eraser (E)</strong>, <strong>or</strong></li>
+<li>hold the <strong>right mouse button</strong> with the Pencil, <strong>or</strong></li>
+<li>choose the <strong>transparent box</strong> (checkerboard) in the palette and draw or fill.</li>
+</ul>
+<h3 id="fill-an-area">Fill an area</h3>
+<ol>
+<li>Pick <strong>Fill (G)</strong> and a colour.</li>
+<li>Click inside the area. Everything with the same colour that touches it is filled.</li>
+</ol>
+<h3 id="copy-move-and-paste">Copy, move and paste</h3>
+<ol>
+<li>Pick <strong>Select (S)</strong> and drag a box.</li>
+<li><strong>Ctrl+C</strong> copies, <strong>Ctrl+X</strong> cuts, and <strong>Delete</strong> makes it transparent.</li>
+<li><strong>Ctrl+V</strong> pastes. Drag the pasted piece to where you want it.</li>
+<li>Press <strong>Enter</strong> or click outside to place it.</li>
+</ol>
+<p>You can also paste a <strong>screenshot</strong> from Windows (Win+Shift+S, then Ctrl+V).</p>
+<h3 id="add-text"><a id="add-text"></a>Add text</h3>
+<ol>
+<li>Pick <strong>Text (A)</strong> and click where the text should start.</li>
+<li>Choose the <strong>font</strong>, <strong>size</strong>, <strong>bold</strong> or <strong>italic</strong> in the text box that opens.</li>
+<li>Type. <strong>Enter</strong> gives a new line, and <strong>Ctrl+Enter</strong> finishes.</li>
+<li>Click outside the box to finish, or press <strong>Esc</strong> to cancel.</li>
+</ol>
+<p><strong>Smooth edges</strong> off = sharp pixels, which is best for sprites. Use <strong>Get fonts…</strong> to find free pixel fonts, and <strong>Add font file…</strong> to install a downloaded <code>.ttf</code> or <code>.otf</code>.</p>
+<blockquote>
+<p>Text becomes pixels when you finish. You cannot edit the words afterwards, so undo and type again.</p>
+</blockquote>
+<h3 id="make-an-image-bigger-or-smaller">Make an image bigger or smaller</h3>
+<ol>
+<li>Press <strong>Size…</strong> (Ctrl+W).</li>
+<li>Choose a preset (screen, phone, icon, Steam, sprite tile), <strong>Percent</strong>, or <strong>Custom size</strong>.</li>
+<li>If the shape is different, choose how it fits:
+   - <strong>Fit</strong> = the whole image, with transparent edges
+   - <strong>Fill</strong> = fills everything, cuts the edges
+   - <strong>Stretch</strong> = exact size, may look squeezed</li>
+<li><strong>Whole steps only</strong> keeps pixels sharp (×2, ×3 …), which is best for sprites. <strong>Smooth</strong> is best for photos.</li>
+<li>Choose <strong>Apply</strong> to change the image, or <strong>Export…</strong> to save a copy.</li>
+</ol>
+<h3 id="work-with-layers">Work with layers</h3>
+<ol>
+<li>Show the Layers panel (<strong>F7</strong>).</li>
+<li>Press <strong>+ New</strong> and draw shadows on the new layer.</li>
+<li>Set <strong>Blend</strong> to <strong>Multiply</strong> and lower the <strong>Opacity</strong>.</li>
+<li>Save as <strong>PSD</strong> to keep the layers. Saving as PNG flattens everything into one picture.</li>
+</ol>
+<h3 id="open-a-pdf">Open a PDF</h3>
+<ol>
+<li><strong>Open</strong> a <code>.pdf</code> file.</li>
+<li>Choose the <strong>page</strong> and the <strong>resolution</strong> (higher = sharper and bigger).</li>
+<li><strong>Transparent background</strong> removes the white paper.</li>
+<li><strong>All pages as layers</strong> puts every page on its own layer.</li>
+</ol>
+<h3 id="convert-many-images-batch">Convert many images (Batch)</h3>
+<ol>
+<li>Press <strong>Batch…</strong>.</li>
+<li><strong>Choose folder…</strong> or <strong>Choose files…</strong>. Tick <strong>Include sub-folders</strong> if needed.</li>
+<li>Choose the <strong>format</strong>, and the size if you want (keep size, percent, max size, exact size, pixel scale ×2…).</li>
+<li>Press <strong>Convert</strong>. The results go to a <strong>converted</strong> folder next to the originals, unless you choose another folder.</li>
+</ol>
+<hr />
+<h2 id="9-files-opening-saving-exporting-converting">9. Files: opening, saving, exporting, converting</h2>
+<table>
+<thead>
+<tr>
+<th>Format</th>
+<th style="text-align: center;">Open</th>
+<th style="text-align: center;">Save</th>
+<th style="text-align: center;">Keeps transparency</th>
+<th style="text-align: center;">Keeps layers</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>PNG</td>
+<td style="text-align: center;">✅</td>
+<td style="text-align: center;">✅</td>
+<td style="text-align: center;">✅</td>
+<td style="text-align: center;">❌</td>
+</tr>
+<tr>
+<td>PSD (Photoshop)</td>
+<td style="text-align: center;">✅</td>
+<td style="text-align: center;">✅</td>
+<td style="text-align: center;">✅</td>
+<td style="text-align: center;">✅</td>
+</tr>
+<tr>
+<td>PSB (big Photoshop)</td>
+<td style="text-align: center;">✅</td>
+<td style="text-align: center;">❌</td>
+<td style="text-align: center;">✅</td>
+<td style="text-align: center;">✅</td>
+</tr>
+<tr>
+<td>JPG</td>
+<td style="text-align: center;">✅</td>
+<td style="text-align: center;">✅</td>
+<td style="text-align: center;">❌ (white background)</td>
+<td style="text-align: center;">❌</td>
+</tr>
+<tr>
+<td>WebP</td>
+<td style="text-align: center;">✅</td>
+<td style="text-align: center;">✅</td>
+<td style="text-align: center;">✅</td>
+<td style="text-align: center;">❌</td>
+</tr>
+<tr>
+<td>BMP, TGA, TIFF</td>
+<td style="text-align: center;">✅</td>
+<td style="text-align: center;">✅</td>
+<td style="text-align: center;">✅</td>
+<td style="text-align: center;">❌</td>
+</tr>
+<tr>
+<td>GIF</td>
+<td style="text-align: center;">✅</td>
+<td style="text-align: center;">✅</td>
+<td style="text-align: center;">✅ (on/off only)</td>
+<td style="text-align: center;">❌</td>
+</tr>
+<tr>
+<td>ICO, DDS</td>
+<td style="text-align: center;">✅</td>
+<td style="text-align: center;">❌</td>
+<td style="text-align: center;">✅</td>
+<td style="text-align: center;">❌</td>
+</tr>
+<tr>
+<td>PDF</td>
+<td style="text-align: center;">✅ (pages as pictures)</td>
+<td style="text-align: center;">✅</td>
+<td style="text-align: center;">✅</td>
+<td style="text-align: center;">❌</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>Save</strong> changes the file you are working on. <strong>Export</strong> makes a new file and leaves your work as it is.</li>
+<li>After exporting in a new size, PaintShifter asks: <strong>Change image too</strong>, <strong>Just save</strong>, or <strong>Show in folder</strong>.</li>
+<li>If you close with unsaved changes, PaintShifter asks whether you want to save.</li>
+<li>You can <strong>drag and drop</strong> image files onto the window to open them.</li>
+</ul>
+<hr />
+<h2 id="10-keyboard-shortcuts">10. Keyboard shortcuts</h2>
+<p>Press <strong>F1</strong> to see the full list, search in it, and change any shortcut.</p>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Action</th>
+<th>Key</th>
+<th>Action</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Ctrl+N</td>
+<td>New image</td>
+<td>B</td>
+<td>Pencil</td>
+</tr>
+<tr>
+<td>Ctrl+O</td>
+<td>Open</td>
+<td>E</td>
+<td>Eraser</td>
+</tr>
+<tr>
+<td>Ctrl+S</td>
+<td>Save</td>
+<td>G</td>
+<td>Fill</td>
+</tr>
+<tr>
+<td>Ctrl+Shift+S</td>
+<td>Save As</td>
+<td>I</td>
+<td>Colour picker</td>
+</tr>
+<tr>
+<td>Ctrl+E</td>
+<td>Export</td>
+<td>A</td>
+<td>Text</td>
+</tr>
+<tr>
+<td>Ctrl+Z</td>
+<td>Undo</td>
+<td>S</td>
+<td>Select</td>
+</tr>
+<tr>
+<td>Ctrl+Y or Ctrl+Shift+Z</td>
+<td>Redo</td>
+<td>Z</td>
+<td>Zoom tool</td>
+</tr>
+<tr>
+<td>Ctrl+C / X / V</td>
+<td>Copy / Cut / Paste</td>
+<td>L</td>
+<td>Line</td>
+</tr>
+<tr>
+<td>Ctrl+A</td>
+<td>Select all</td>
+<td>R</td>
+<td>Rectangle</td>
+</tr>
+<tr>
+<td>Delete</td>
+<td>Delete selection</td>
+<td>O</td>
+<td>Ellipse</td>
+</tr>
+<tr>
+<td>Enter</td>
+<td>Place pasted piece</td>
+<td>T</td>
+<td>Triangle</td>
+</tr>
+<tr>
+<td>Esc</td>
+<td>Cancel / remove selection</td>
+<td>Ctrl+W</td>
+<td>Image size</td>
+</tr>
+<tr>
+<td>Ctrl+Shift+X</td>
+<td>Crop to selection</td>
+<td>Ctrl+0</td>
+<td>Zoom to fit</td>
+</tr>
+<tr>
+<td>Ctrl+Shift+N</td>
+<td>New layer</td>
+<td>Ctrl+1</td>
+<td>Zoom 100%</td>
+</tr>
+<tr>
+<td>Ctrl+J</td>
+<td>Duplicate layer</td>
+<td>Ctrl+G</td>
+<td>Pixel grid</td>
+</tr>
+<tr>
+<td>F7</td>
+<td>Layers panel</td>
+<td>F8</td>
+<td>History panel</td>
+</tr>
+<tr>
+<td>F1</td>
+<td>All shortcuts</td>
+<td>Shift+F1</td>
+<td>This user guide</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Changing a shortcut:</strong> press <strong>F1</strong>, find the command, press <strong>Change…</strong>, and press the new keys.
+- If the keys are already used, you get a warning and can choose to move them.
+- <strong>Add as extra</strong> gives a command two shortcuts.
+- <strong>↺</strong> puts one shortcut back, and <strong>↺ Reset all</strong> puts all of them back.</p>
+<blockquote>
+<p>On a laptop, the F-keys may need <strong>Fn</strong> held down. Fn+Esc turns Fn Lock on or off on most Lenovo keyboards.</p>
+</blockquote>
+<hr />
+<h2 id="11-the-command-line">11. The command line</h2>
+<p>You can convert images without opening the window, for example in PowerShell:</p>
+<pre><code class="language-powershell">PaintShifterCli convert D:\Sprites\*.psd --to png --scale 4
+PaintShifterCli convert hero.psd --to png --size 1920x1080 --fit fit
+PaintShifterCli convert report.pdf --to png --dpi 300
+PaintShifterCli convert D:\Comic --to pdf --combine --out D:\Done
+</code></pre>
+<p>While developing, use <code>dotnet run -- convert …</code> instead of <code>PaintShifterCli convert …</code>.
+Run <code>PaintShifterCli --help</code> to see every option. The <a href="https://github.com/ronhr0626/PaintShifter#command-line">README</a> has a table of them.</p>
+<hr />
+<h2 id="12-what-paintshifter-can-and-cannot-do">12. What PaintShifter can and cannot do</h2>
+<h3 id="it-can">✅ It can</h3>
+<ul>
+<li>Draw pixel art with pencil, eraser, fill, shapes and text</li>
+<li>Work with transparent backgrounds</li>
+<li>Use layers with blend modes and opacity, and save them in PSD</li>
+<li>Open Photoshop files with layers, and PDF pages</li>
+<li>Undo thousands of steps and jump back in History</li>
+<li>Change size, rotate, flip and crop</li>
+<li>Convert many images at once, from the window or the command line</li>
+<li>Use a touch screen: draw with a finger and pinch to zoom</li>
+<li>Let you change every keyboard shortcut</li>
+</ul>
+<h3 id="it-cannot-yet">❌ It cannot (yet)</h3>
+<ul>
+<li><strong>Soft brushes</strong> or airbrush. The pencil always gives hard, sharp pixels</li>
+<li><strong>Lasso or magic wand</strong> selection. Only rectangle selection</li>
+<li><strong>Filters</strong> such as blur, sharpen, brightness/contrast or hue</li>
+<li><strong>Layer masks</strong>, adjustment layers or layer effects (shadow, glow)</li>
+<li><strong>Edit text after it is placed.</strong> Text becomes pixels</li>
+<li><strong>Several images at once</strong> in tabs. Only one image is open at a time</li>
+<li><strong>Animation.</strong> GIF files are opened and saved as one picture</li>
+<li><strong>Edit PDF text.</strong> PDF pages are opened as pictures</li>
+<li><strong>Keep Photoshop extras.</strong> Text layers, effects and smart objects from Photoshop become normal pixel layers. Blend modes PaintShifter does not have become Normal</li>
+<li><strong>Save undo history</strong> in the file</li>
+<li><strong>Zoom out below 1×</strong> (100%)</li>
+<li><strong>Pen</strong>: built in but <strong>not tested with a real pen yet</strong></li>
+</ul>
+<hr />
+<h2 id="13-problems-and-solutions">13. Problems and solutions</h2>
+<table>
+<thead>
+<tr>
+<th>Problem</th>
+<th>Solution</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>I can't draw</td>
+<td>Is the layer hidden (no tick in the Layers panel)? Is the colour the transparent box? Is a tool such as Zoom or Select chosen?</td>
+</tr>
+<tr>
+<td>Drawing does nothing on the image</td>
+<td>You may be drawing on a hidden or fully transparent (Opacity 0%) layer</td>
+</tr>
+<tr>
+<td>The finger only moves the image</td>
+<td>Set <strong>Finger: draws</strong> under Pen and touch</td>
+</tr>
+<tr>
+<td>Pinching does not zoom</td>
+<td>In "draws" mode, pinch on the <strong>grey area</strong>, not on the image. Press <strong>Fit</strong> if there is no grey area</td>
+</tr>
+<tr>
+<td>The pen does nothing</td>
+<td>Check the battery (AAAA). Hold the tip just above the screen: you should see a small dot</td>
+</tr>
+<tr>
+<td>F1, F7, F8 don't work</td>
+<td>Hold <strong>Fn</strong>, or press Fn+Esc to turn on Fn Lock</td>
+</tr>
+<tr>
+<td>The colours look wrong after saving as JPG</td>
+<td>JPG has no transparency and changes colours slightly. Use PNG for sprites</td>
+</tr>
+<tr>
+<td>Layers are gone after saving</td>
+<td>PNG, JPG and other formats flatten the image. Save as <strong>PSD</strong> to keep layers</td>
+</tr>
+<tr>
+<td>Undo stopped early</td>
+<td>The undo memory is full. Choose a bigger preset under <strong>Undo memory</strong></td>
+</tr>
+<tr>
+<td>The program looks cramped on a laptop</td>
+<td>Set <strong>Screen layout</strong> to <strong>Compact</strong></td>
+</tr>
+</tbody>
+</table>
+</main></body></html>

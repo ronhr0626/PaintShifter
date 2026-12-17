@@ -5,6 +5,8 @@ It opens and saves Photoshop **PSD files with layers**, reads **PDF pages**, and
 
 Built with **C# / .NET 10** and **Avalonia 12**. Image files use **Magick.NET**, and PDF pages are read with **PDFium**.
 
+📖 **New to PaintShifter?** Read the [User Guide](docs/UserGuide.md). It explains every button, how to do common jobs, and what the program can and cannot do.
+
 ---
 
 ## Features
@@ -35,7 +37,8 @@ Built with **C# / .NET 10** and **Avalonia 12**. Image files use **Magick.NET**,
 - Drag and drop files onto the window
 
 **Keyboard shortcuts**
-- About 50 commands, all listed in the Shortcuts window (**F1**)
+- About 50 commands, all listed in the Keys window (**F1**)
+- The **Guide** button (Shift+F1) opens the user guide in your browser, also without internet
 - Every shortcut can be changed, and the program warns about conflicts; changes are remembered
 - Screen layout Auto / Compact / Full for small laptop screens
 
@@ -124,7 +127,7 @@ Run `PaintShifterCli --help` for the full list.
 | Ctrl+Shift+X | Crop to selection | Z | Zoom tool |
 | Ctrl+Shift+N | New layer | Ctrl+0 / Ctrl+1 | Zoom to fit / 100% |
 | Ctrl+J | Duplicate layer | Ctrl+G | Pixel grid |
-| F7 / F8 | Layers / History panel | F1 | All shortcuts |
+| F7 / F8 | Layers / History panel | F1 / Shift+F1 | All shortcuts / User guide |
 
 Right mouse button erases with the pencil. Middle mouse button or the scroll bars move the view.
 

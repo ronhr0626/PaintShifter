@@ -1749,6 +1749,8 @@ public partial class MainWindow : Window
             "Harder press = bigger brush");
         c.Add("View", "view.finger", "Finger draws / moves the view", () => FingerModeBox.SelectedIndex = FingerModeBox.SelectedIndex == 1 ? 0 : 1,
             "Touch screen: draw with a finger, or drag and pinch-zoom");
+        c.Add("View", "view.guide", "User guide", OpenUserGuide, "How every button works, and what the program can and cannot do",
+            new Shortcut(Key.F1, KeyModifiers.Shift));
         c.Add("View", "view.shortcuts", "Keyboard shortcuts", () => new ShortcutsWindow(_commands).ShowDialog(this), "List of all shortcuts", Key1(Key.F1), CtrlShift(Key.K));
 
         // Buttons run the same commands, and their tooltips show the shortcut
@@ -1780,6 +1782,7 @@ public partial class MainWindow : Window
         Bind(FitButton, "view.fit");
         Bind(ActualSizeButton, "view.100");
         Bind(ShortcutsButton, "view.shortcuts");
+        Bind(GuideButton, "view.guide");
 
         // The user's own shortcuts: load them, and save + refresh tooltips when they change
         c.LoadCustomShortcuts(_settings.CustomShortcuts);
@@ -1804,6 +1807,23 @@ public partial class MainWindow : Window
             // Labels like "Pencil (B)" show the first shortcut
             if (baseLabel != null)
                 button.Content = command.Shortcuts.Length > 0 ? $"{baseLabel} ({command.Shortcuts[0]})" : baseLabel;
+        }
+    }
+
+    // Opens the user guide in the web browser. The guide is shipped next to the program (works offline);
+    // if it is missing, the online version on GitHub is opened instead
+    private const string OnlineGuide = "https://github.com/ronhr0626/PaintShifter/blob/main/docs/UserGuide.md";
+
+    private void OpenUserGuide()
+    {
+        var local = Path.Combine(AppContext.BaseDirectory, "UserGuide.html");
+        try
+        {
+            Process.Start(new ProcessStartInfo { FileName = File.Exists(local) ? local : OnlineGuide, UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = $"Could not open the user guide: {ex.Message}";
         }
     }
 

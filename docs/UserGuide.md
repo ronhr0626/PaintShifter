@@ -3,6 +3,7 @@
 This guide explains every part of PaintShifter in plain words: what each button does, how to do common jobs, and what the program **can** and **cannot** do.
 
 > 💡 Hover over almost any button in the program to see a short tip and its keyboard shortcut.
+> Press **Guide** (top left, under File) or **Shift+F1** to open this guide from the program.
 
 ---
 
@@ -56,7 +57,8 @@ This guide explains every part of PaintShifter in plain words: what each button 
 | **Save As** | Saves under a new name or in another format (Ctrl+Shift+S) |
 | **Export…** | Saves a **copy** in another size or format. The image on screen is not changed unless you choose that (Ctrl+E) |
 | **Batch…** | Converts many images at once, for example a whole folder of PSD to PNG |
-| **Shortcuts…** | Shows all keyboard shortcuts, and lets you change them (F1) |
+| **Keys…** | Shows all keyboard shortcuts, and lets you change them (F1) |
+| **Guide** | Opens this user guide in your web browser (Shift+F1) |
 
 ### Tools
 
@@ -339,7 +341,7 @@ Press **F1** to see the full list, search in it, and change any shortcut.
 | Ctrl+Shift+N | New layer | Ctrl+1 | Zoom 100% |
 | Ctrl+J | Duplicate layer | Ctrl+G | Pixel grid |
 | F7 | Layers panel | F8 | History panel |
-| F1 | All shortcuts | | |
+| F1 | All shortcuts | Shift+F1 | This user guide |
 
 **Changing a shortcut:** press **F1**, find the command, press **Change…**, and press the new keys.
 - If the keys are already used, you get a warning and can choose to move them.
